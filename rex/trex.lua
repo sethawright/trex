@@ -302,11 +302,48 @@ local function pick_settings(ctx, host, name)
     end
   end
 
-  -- The default first, then the rest of the menu. Typed text is a model too.
-  local items, seen = { { id = defaults.model, subtitle = "the default" } }, { [defaults.model] = true }
+  -- Grouped by agent, the agent of the default first. In each group the
+  -- agent alone comes first, which is its own default model, then its
+  -- models. Typed text is a model too.
+  local NAMES = { claude = "Claude Code", codex = "Codex", pi = "Pi" }
+  local agents, groups, seen = {}, {}, {}
+  local function add(id, subtitle)
+    if seen[id] then
+      return
+    end
+    seen[id] = true
+    local agent = id:match("^[^/]+")
+    if groups[agent] == nil then
+      agents[#agents + 1], groups[agent] = agent, { models = {} }
+    end
+    if id == agent then
+      groups[agent].alone = true
+    else
+      local list = groups[agent].models
+      list[#list + 1] = { id = id, subtitle = subtitle }
+    end
+  end
+  add(defaults.model)
   for _, offer in ipairs(offers) do
-    if not seen[offer.id] then
-      items[#items + 1], seen[offer.id] = offer, true
+    add(offer.id, offer.subtitle)
+  end
+  local items = {}
+  for _, agent in ipairs(agents) do
+    local name = NAMES[agent] or agent
+    items[#items + 1] = {
+      id = agent,
+      title = name .. " (default)",
+      subtitle = "the model " .. name .. " is set to use",
+      detail = agent == defaults.model and "your default" or nil,
+      icon = "star",
+    }
+    for _, model in ipairs(groups[agent].models) do
+      items[#items + 1] = {
+        id = model.id,
+        title = model.id:sub(#agent + 2),
+        subtitle = model.subtitle or name,
+        detail = model.id == defaults.model and "your default" or nil,
+      }
     end
   end
   local model = rex.ui.pick{
