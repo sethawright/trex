@@ -317,7 +317,10 @@ fn routine_open(what: &str, name: &str) -> Result<()> {
     let dir = routine::dir()?;
     std::fs::create_dir_all(&dir)?;
     let label = format!("routine/{name}");
-    let command = [trex, "routine".to_string(), what.to_string(), name.to_string()];
+    // Rex keeps a session whose last terminal has ended, so the session is
+    // closed here. After a failure it waits, so that the reason can be read.
+    let script = r#""$0" routine "$1" "$2" || { printf 'Press Enter to close. '; read -r _; }; rex kill "$REX_BLOCK""#;
+    let command = ["sh".to_string(), "-c".to_string(), script.to_string(), trex, what.to_string(), name.to_string()];
     let session = rex::new_session(&label, "routine", &dir, &command)?;
     println!("{label}\t{}\t{}", dir.display(), session.session_id);
     Ok(())
