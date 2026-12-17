@@ -120,8 +120,7 @@ decided, what is built, and what is left.
 - [x] Linear: `trex issues` lists your open issues; `trex new --issue ENG-123`
       uses Linear's branch name, and gives the agent the title and
       description. An issue ID in a name or a prompt links the thread. The
-      key comes from `LINEAR_API_KEY` or `[linear] key_command`. Tested
-      against a stand-in server only, not yet against Linear itself.
+      key comes from `LINEAR_API_KEY` or `[linear] key_command`.
 - [x] An issue's branch that exists already is carried on, not replaced
 - [x] `ctrl+f` `i`: new thread from a picker of your open issues
 - [x] Pull requests: `trex sync` finds each open thread's pull request by its
@@ -172,8 +171,9 @@ decided, what is built, and what is left.
 
 ### Links
 
-- [ ] Put a Linear key command in the config, and run the Linear commands
-      against Linear itself
+- [ ] Start a real thread from an issue with `ctrl+f` `i`. The issue list and
+      one issue's lookup are tested against Linear itself; a whole thread
+      from an issue, and a real pull request, are not.
 - [ ] An old watcher that saves a thread drops the fields a newer trex
       added. Make the record keep fields it does not know.
 - [ ] Bind a project to Linear teams, so that an issue picks its project

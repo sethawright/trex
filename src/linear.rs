@@ -140,7 +140,7 @@ pub fn assigned(key: &str) -> Result<Vec<Issue>> {
         key,
         &format!(
             "query {{ viewer {{ assignedIssues(first: 100, orderBy: updatedAt, \
-             filter: {{ state: {{ type: {{ nin: [\"completed\", \"canceled\"] }} }} }}) \
+             filter: {{ state: {{ type: {{ nin: [\"completed\", \"canceled\", \"duplicate\"] }} }} }}) \
              {{ nodes {{ {FIELDS} }} }} }} }}"
         ),
         json!({}),
