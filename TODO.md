@@ -93,13 +93,26 @@ decided, what is built, and what is left.
       `setup_dotfiles.sh`
 - [x] `trex install`: a launchd job (`dev.trex.watch`) that keeps the
       watcher running; `trex uninstall` removes it; `trex status` reports it
+- [x] First commit and a public GitHub repo (`sethawright/t-rex`)
+- [x] A first, plain README
+- [x] `trex projects`, `trex options`, `trex list --porcelain`, and
+      `trex settle --session`, for the pickers
+- [x] Rex actions in the dotfiles (`rex/threads.lua`), in the command palette
+      under "Thread:": New, New with Options, Reopen Settled, Settle. No keys
+      yet. Tested on one machine with stubbed prompts; a thread on another
+      machine is not tested.
+- [x] New thread: one box; one word is the name, more is the first message
+- [x] New with Options asks for the machine, project, workspace, base, and
+      model, each starting at its default
+- [x] Model menu: `models` in the config
 
 ## To do
 
 ### Repo
 
-- [ ] First commit, and a GitHub remote
-- [ ] README
+- [ ] A README worth showing off, with an icon at the top as rex-fingers has
+- [ ] The icon: based on the Rex icon, a tyrannosaurus eating other
+      dinosaurs, with a threads theme
 - [ ] Install step in the dotfiles, like `scripts/setup-rex-plugins`, so that
       every machine gets the binary
 
@@ -126,27 +139,13 @@ decided, what is built, and what is left.
 
 ### Rex keys and pickers
 
-- [ ] Actions in the dotfiles Lua that call `trex` on the chosen host
-- [ ] Pick the project on creation, from `project_dirs` on the chosen host,
-      or "no project"
-- [ ] Pick the host on creation. Default: set in the config; suggested
-      fallback is the host of the focused session.
-- [ ] Merge threads from every connected host in the settled-thread picker,
-      and show the host beside each
-- [ ] Settle and the panel keys act on the host of the focused session
-- [ ] New thread: one box. A short name is used as given. A sentence is named
-      by trex and sent to the agent as its first message.
-- [ ] Find out if Rex's Lua has a free-text prompt. If not, ask in a small
-      floating pane.
-- [ ] Pick on creation: worktree or main checkout, base branch, model
+- [ ] Test the actions from a laptop against a thread on another machine
+- [ ] Bind the keys, once the actions behave
+- [ ] A default host in the config. Today "New" uses the machine of the
+      focused session.
+- [ ] Offer the project of the focused session first in the project picker
 - [ ] `ask` list in the config: which settings new-thread asks about. The rest
       use defaults.
-- [ ] A second key that asks about every setting
-- [ ] Model menu: a list in the config of the models to offer, across Claude
-      Code, Codex, and Pi
-- [ ] Picker of settled threads, to reopen one
-- [ ] Settle the current thread
-- [ ] Select the new session in the app after `trex new`
 - [ ] Suggested keys, behind the `ctrl+f` prefix: `t` settled threads, `n` new,
       `i` new from a Linear issue, `s` settle, `g` git, `e` files, `enter` shell
 

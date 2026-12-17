@@ -194,3 +194,11 @@ pub fn find(name: Option<&str>) -> Result<Thread> {
         }
     }
 }
+
+/// The thread whose live Rex session is `session`.
+pub fn find_by_session(session: &str) -> Result<Thread> {
+    all()?
+        .into_iter()
+        .find(|t| t.rex_session.as_deref() == Some(session))
+        .context("this Rex session is not a thread")
+}

@@ -57,11 +57,25 @@ enum Cmd {
     List {
         #[arg(long)]
         json: bool,
+        /// One thread a line for scripts: state, ID, agent, title, with tabs between
+        #[arg(long, conflicts_with = "json")]
+        porcelain: bool,
+    },
+    /// List the projects on this machine: name and path, with a tab between
+    Projects,
+    /// Print the settings a new thread in a project would get, and the model menu
+    Options {
+        /// The project's name [default: a thread with no project]
+        #[arg(short, long)]
+        project: Option<String>,
     },
     /// Close a thread's session and mark it settled; the worktree stays
     Settle {
         /// project/slug, or the slug [default: the thread of the current directory]
         thread: Option<String>,
+        /// Settle the thread that owns this Rex session
+        #[arg(long, conflicts_with = "thread")]
+        session: Option<String>,
     },
     /// Open a settled thread's session again and resume its agent
     Reopen {
@@ -95,8 +109,13 @@ fn run(cli: Cli) -> Result<()> {
             let project = if no_project { Project::None } else { Project::Named(project) };
             new(prompt, name, project, Settings { workspace, base, model })
         }
-        Cmd::List { json } => list(json),
-        Cmd::Settle { thread } => settle(thread.as_deref()),
+        Cmd::List { json, porcelain } => list(json, porcelain),
+        Cmd::Projects => projects(),
+        Cmd::Options { project } => options(project),
+        Cmd::Settle { thread, session } => match session {
+            Some(session) => settle(store::find_by_session(&session)?),
+            None => settle(store::find(thread.as_deref())?),
+        },
         Cmd::Reopen { thread } => reopen(thread.as_deref()),
         Cmd::Install => install::install(),
         Cmd::Uninstall => install::uninstall(),
@@ -221,7 +240,7 @@ fn new(prompt: Option<String>, name: Option<String>, project: Project, flags: Se
     open_session(&mut thread).with_context(|| {
         format!("the thread {} was made, but its session was not; try: trex reopen {}", thread.id(), thread.id())
     })?;
-    println!("{}\t{}", thread.id(), thread.workspace.display());
+    print_opened(&thread);
     Ok(())
 }
 
@@ -244,8 +263,54 @@ fn live_session(thread: &Thread) -> Result<Option<&str>> {
     }
 }
 
-fn list(json: bool) -> Result<()> {
+fn projects() -> Result<()> {
+    for (name, path) in Config::load()?.projects()? {
+        println!("{name}\t{}", path.display());
+    }
+    Ok(())
+}
+
+/// For a picker: what a new thread would get with nothing picked, then one
+/// `offer` line for each model on the menu.
+fn options(project: Option<String>) -> Result<()> {
+    let config = Config::load()?;
+    let project = project.unwrap_or_else(|| config::SCRATCH.to_string());
+    let settings = config.resolve(&project, Settings::default())?;
+    let workspace = match settings.workspace {
+        Workspace::Worktree => "worktree",
+        Workspace::Checkout => "checkout",
+    };
+    let model = match &settings.model {
+        Some(model) => format!("{}/{model}", settings.agent.as_str()),
+        None => settings.agent.as_str().to_string(),
+    };
+    println!("workspace\t{workspace}");
+    println!("base\t{}", settings.base.unwrap_or_default());
+    println!("model\t{model}");
+    for offer in &config.models {
+        println!("offer\t{offer}");
+    }
+    Ok(())
+}
+
+/// The line `new` and `reopen` print, for a script to find the session.
+fn print_opened(thread: &Thread) {
+    println!(
+        "{}\t{}\t{}",
+        thread.id(),
+        thread.workspace.display(),
+        thread.rex_session.as_deref().unwrap_or("")
+    );
+}
+
+fn list(json: bool, porcelain: bool) -> Result<()> {
     let threads = store::all()?;
+    if porcelain {
+        for t in &threads {
+            println!("{}\t{}\t{}\t{}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
+        }
+        return Ok(());
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&threads)?);
         return Ok(());
@@ -273,8 +338,7 @@ fn status() -> Result<()> {
     Ok(())
 }
 
-fn settle(name: Option<&str>) -> Result<()> {
-    let mut thread = store::find(name)?;
+fn settle(mut thread: Thread) -> Result<()> {
     let session = live_session(&thread)?.map(str::to_string);
     thread.state = State::Settled;
     thread.rex_session = None;
@@ -292,7 +356,7 @@ fn settle(name: Option<&str>) -> Result<()> {
 fn reopen(name: Option<&str>) -> Result<()> {
     let mut thread = store::find(name)?;
     if live_session(&thread)?.is_some() {
-        println!("{} is already open", thread.id());
+        print_opened(&thread);
         return Ok(());
     }
     if !thread.workspace.is_dir() {
@@ -301,7 +365,7 @@ fn reopen(name: Option<&str>) -> Result<()> {
     // A resumed agent waits for your next message.
     thread.state = State::Attn;
     open_session(&mut thread)?;
-    println!("reopened {}", thread.id());
+    print_opened(&thread);
     Ok(())
 }
 

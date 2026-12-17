@@ -5,6 +5,7 @@
 //! ```toml
 //! project_dirs = ["~/work", "~/code"]   # where `--project NAME` looks
 //! scratch_dir = "~/scratch"              # where threads with no project work
+//! models = ["claude/claude-opus-5-5", "codex"]   # the menu a picker offers
 //!
 //! [defaults]
 //! workspace = "worktree"            # or "checkout": the main checkout
@@ -51,6 +52,9 @@ pub struct Config {
     #[serde(default)]
     project_dirs: Vec<String>,
     scratch_dir: Option<String>,
+    /// The models a picker offers. `--model` takes any model, listed or not.
+    #[serde(default)]
+    pub models: Vec<String>,
     #[serde(default)]
     defaults: Settings,
     #[serde(default)]
@@ -135,6 +139,32 @@ impl Config {
         bail!("no project named {name:?} on this machine, in {}", self.project_dirs.join(", "))
     }
 
+    /// Every project on this machine: each folder in `project_dirs` that is
+    /// a git checkout, as its name and path. When two have one name, the
+    /// first is listed, as it is the one `project_dir` finds.
+    pub fn projects(&self) -> Result<Vec<(String, PathBuf)>> {
+        let mut found: Vec<(String, PathBuf)> = Vec::new();
+        for dir in &self.project_dirs {
+            let Ok(entries) = std::fs::read_dir(expand(dir)?) else {
+                continue;
+            };
+            let mut here: Vec<(String, PathBuf)> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.join(".git").exists())
+                .filter_map(|p| Some((p.file_name()?.to_str()?.to_string(), p)))
+                .filter(|(name, _)| !name.starts_with('.'))
+                .collect();
+            here.sort();
+            for project in here {
+                if !found.iter().any(|(name, _)| *name == project.0) {
+                    found.push(project);
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// Where threads with no project work, each in its own folder.
     pub fn scratch_dir(&self) -> Result<PathBuf> {
         match &self.scratch_dir {
@@ -187,6 +217,10 @@ mod tests {
         let config: Config = toml::from_str(&text).unwrap();
         assert_eq!(config.project_dir("app").unwrap(), dir.join("b/app"));
         assert!(config.project_dir("missing").is_err());
+        // Only a git checkout is a project.
+        assert!(config.projects().unwrap().is_empty());
+        std::fs::create_dir_all(dir.join("b/app/.git")).unwrap();
+        assert_eq!(config.projects().unwrap(), vec![("app".to_string(), dir.join("b/app"))]);
         assert!(toml::from_str::<Config>("").unwrap().project_dir("app").is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
