@@ -8,7 +8,12 @@
 //! model = "claude/claude-opus-5-5"   # workspace, base, and model are as in
 //!                                    # [defaults], which they override
 //! host = "studio"                 # left out: every machine with this config
+//! continue = true                 # left out: each run is a new thread
 //! ```
+//!
+//! An automation is also made with `trex automation new`, or from Rex. That
+//! one belongs to its machine: it is a file of the same form in trex's
+//! state folder, not a part of the config.
 //!
 //! `trex install` gives each automation a launchd job, which runs
 //! `trex automation run NAME --scheduled` when it is due. A run is a normal
@@ -19,18 +24,26 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use std::collections::BTreeMap;
 
-use crate::config::Settings;
+use serde::{Deserialize, Serialize};
+
+use crate::config::{Config, Settings};
 use crate::store;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Automation {
     pub schedule: String,
     pub prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// The machine that runs it, by the name `trex status` prints.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// True: each run sends the prompt to one thread, which it makes the
+    /// first time. False: each run is a new thread.
+    #[serde(default, rename = "continue")]
+    pub continues: bool,
     #[serde(flatten)]
     pub settings: Settings,
 }
@@ -145,6 +158,60 @@ impl Automation {
     pub fn runs_here(&self) -> bool {
         self.host.as_ref().is_none_or(|host| host.eq_ignore_ascii_case(&host_name()))
     }
+}
+
+/// Where the automations made on this machine are kept, one file each.
+fn local_dir() -> Result<PathBuf> {
+    Ok(store::state_dir()?.join("automations"))
+}
+
+fn local_file(name: &str) -> Result<PathBuf> {
+    Ok(local_dir()?.join(format!("{name}.toml")))
+}
+
+/// An automation and where it is from.
+pub struct Known {
+    pub automation: Automation,
+    /// True when it was made on this machine. False: the config has it.
+    pub local: bool,
+}
+
+/// Every automation: the config's, then this machine's own.
+pub fn all(config: &Config) -> Result<BTreeMap<String, Known>> {
+    let mut found: BTreeMap<String, Known> = config
+        .automations()
+        .iter()
+        .map(|(name, automation)| (name.clone(), Known { automation: automation.clone(), local: false }))
+        .collect();
+    let Ok(entries) = std::fs::read_dir(local_dir()?) else {
+        return Ok(found);
+    };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let (Some(name), Some("toml")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) else {
+            continue;
+        };
+        let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        let automation = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+        found.entry(name.to_string()).or_insert(Known { automation, local: true });
+    }
+    Ok(found)
+}
+
+pub fn find(config: &Config, name: &str) -> Result<Known> {
+    all(config)?.remove(name).with_context(|| format!("there is no automation called {name:?}"))
+}
+
+/// Saves an automation of this machine.
+pub fn save_local(name: &str, automation: &Automation) -> Result<()> {
+    let file = local_file(name)?;
+    std::fs::create_dir_all(local_dir()?)?;
+    std::fs::write(&file, toml::to_string(automation)?).with_context(|| format!("cannot write {}", file.display()))
+}
+
+pub fn delete_local(name: &str) -> Result<()> {
+    let file = local_file(name)?;
+    std::fs::remove_file(&file).with_context(|| format!("cannot remove {}", file.display()))?;
+    set_paused(name, false)
 }
 
 fn pause_file(name: &str) -> Result<PathBuf> {

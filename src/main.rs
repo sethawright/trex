@@ -3,6 +3,7 @@
 
 mod agent;
 mod automation;
+use automation::Automation;
 mod config;
 mod git;
 mod install;
@@ -92,7 +93,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
         /// One thread a line for scripts: state, ID, agent, title, issue,
-        /// pull request, with tabs between
+        /// pull request, the agent's last message, with tabs between
         #[arg(long, conflicts_with = "json")]
         porcelain: bool,
     },
@@ -141,19 +142,48 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum AutoCmd {
-    /// List the automations: name, schedule, project, whether it is on, last run
+    /// List the automations: name, schedule, project, whether it is on,
+    /// last run, where it is defined, with tabs between
     List,
+    /// Make an automation on this machine and give it its schedule
+    New {
+        /// Lowercase letters, digits, and dashes
+        name: String,
+        /// "every 30m", "hourly", "daily 09:00", "weekdays 09:00", "mon,thu 14:30"
+        #[arg(short, long)]
+        schedule: String,
+        /// The agent's first message of each run
+        #[arg(long)]
+        prompt: String,
+        /// The project: a name looked up in project_dirs, or a path in its
+        /// repo [default: no project]
+        #[arg(short, long)]
+        project: Option<String>,
+        /// Send each run to one thread, in place of a new thread each run
+        #[arg(long = "continue")]
+        continues: bool,
+        #[arg(short, long)]
+        model: Option<String>,
+        #[arg(short, long, value_enum)]
+        workspace: Option<Workspace>,
+        #[arg(short, long)]
+        base: Option<String>,
+    },
+    /// Delete an automation that was made on this machine. Its threads stay
+    Delete { name: String },
     /// Start a run now
     Run {
         name: String,
-        /// As the schedule runs it: nothing happens while the automation is paused
+        /// As the schedule runs it: nothing happens while the automation is disabled
         #[arg(long, hide = true)]
         scheduled: bool,
     },
-    /// Skip the scheduled runs on this machine until resumed
-    Pause { name: String },
+    /// Skip the scheduled runs on this machine until enabled
+    #[command(visible_alias = "pause")]
+    Disable { name: String },
     /// Run on schedule again
-    Resume { name: String },
+    #[command(visible_alias = "resume")]
+    Enable { name: String },
 }
 
 fn main() {
@@ -173,8 +203,13 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Automation { command } => match command {
             AutoCmd::List => automations(),
             AutoCmd::Run { name, scheduled } => automation_run(&name, scheduled),
-            AutoCmd::Pause { name } => automation_pause(&name, true),
-            AutoCmd::Resume { name } => automation_pause(&name, false),
+            AutoCmd::Disable { name } => automation_pause(&name, true),
+            AutoCmd::Enable { name } => automation_pause(&name, false),
+            AutoCmd::Delete { name } => automation_delete(&name),
+            AutoCmd::New { name, schedule, prompt, project, continues, model, workspace, base } => {
+                let settings = Settings { workspace, base, model };
+                automation_new(&name, Automation { schedule, prompt, project, host: None, continues, settings })
+            }
         },
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
@@ -230,27 +265,65 @@ fn automations() -> Result<()> {
     let config = Config::load()?;
     let jobs = install::automation_jobs()?;
     let threads = store::all()?;
-    for (name, automation) in config.automations() {
+    for (name, known) in automation::all(&config)? {
+        let automation = &known.automation;
         let on = if !automation.runs_here() {
             format!("on {}", automation.host.as_deref().unwrap_or_default())
-        } else if !jobs.contains(name) {
+        } else if !jobs.contains(&name) {
             "not installed".to_string()
-        } else if automation::is_paused(name)? {
-            "paused".to_string()
+        } else if automation::is_paused(&name)? {
+            "disabled".to_string()
         } else {
-            "on".to_string()
+            "enabled".to_string()
         };
-        let last = threads.iter().filter(|t| t.automation.as_deref() == Some(name)).map(|t| t.created_at.as_str()).max();
+        let last = threads.iter().filter(|t| t.automation.as_deref() == Some(name.as_str())).map(|t| t.created_at.as_str()).max();
         let project = automation.project.as_deref().unwrap_or(config::SCRATCH);
-        println!("{name}\t{}\t{project}\t{on}\t{}", automation.schedule, last.unwrap_or("never"));
+        let from = if known.local { "this machine" } else { "config" };
+        println!("{name}\t{}\t{project}\t{on}\t{}\t{from}", automation.schedule, last.unwrap_or("never"));
     }
+    Ok(())
+}
+
+/// Makes an automation on this machine and schedules it.
+fn automation_new(name: &str, automation: Automation) -> Result<()> {
+    automation::check_name(name)?;
+    automation::parse_schedule(&automation.schedule)?;
+    let config = Config::load()?;
+    if automation::all(&config)?.contains_key(name) {
+        bail!("there is already an automation called {name:?}");
+    }
+    if automation.prompt.trim().is_empty() {
+        bail!("an automation needs a prompt");
+    }
+    // Checked now, so that the first run does not fail on them.
+    let project = match &automation.project {
+        Some(project) => {
+            let repo = find_repo(&config, Some(project.clone()))?;
+            repo.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string()
+        }
+        None => config::SCRATCH.to_string(),
+    };
+    config.resolve(&project, automation.settings.clone())?;
+    automation::save_local(name, &automation)?;
+    install::install_automation(name, &automation)?;
+    println!("{name}: enabled, {}", automation.schedule);
+    Ok(())
+}
+
+fn automation_delete(name: &str) -> Result<()> {
+    if !automation::find(&Config::load()?, name)?.local {
+        bail!("{name} is defined in the config file; remove its section there, then run trex install");
+    }
+    install::remove_automation(name)?;
+    automation::delete_local(name)?;
+    println!("{name}: deleted");
     Ok(())
 }
 
 /// Starts a run of the automation: a thread named after it and the day.
 fn automation_run(name: &str, scheduled: bool) -> Result<()> {
     let config = Config::load()?;
-    let automation = config.automation(name)?.clone();
+    let automation = automation::find(&config, name)?.automation;
     automation::check_name(name)?;
     if scheduled && (automation::is_paused(name)? || !automation.runs_here()) {
         println!("{}\t{name}\tskipped", store::now());
@@ -260,8 +333,23 @@ fn automation_run(name: &str, scheduled: bool) -> Result<()> {
         Some(project) => Project::Named(Some(project)),
         None => Project::None,
     };
-    let slug = format!("{name}-{}", chrono::Local::now().format("%m%d"));
-    let thread = create(Some(automation.prompt), Some(slug), project, automation.settings, None, Some(name))?;
+    // One thread for every run: the newest thread of the automation, or a
+    // new one named after it.
+    let earlier = store::all()?.into_iter().filter(|t| t.automation.as_deref() == Some(name)).max_by(|a, b| a.created_at.cmp(&b.created_at));
+    let thread = match (automation.continues, earlier) {
+        (true, Some(thread)) => match continue_run(thread, &automation.prompt)? {
+            Some(thread) => thread,
+            None => {
+                println!("{}\t{name}\tskipped: the agent is busy or waits for you", store::now());
+                return Ok(());
+            }
+        },
+        (true, None) => create(Some(automation.prompt), Some(name.to_string()), project, automation.settings, None, Some(name))?,
+        (false, _) => {
+            let slug = format!("{name}-{}", chrono::Local::now().format("%m%d"));
+            create(Some(automation.prompt), Some(slug), project, automation.settings, None, Some(name))?
+        }
+    };
     if scheduled {
         println!("{}\t{name}\t{}", store::now(), thread.id());
     } else {
@@ -270,10 +358,50 @@ fn automation_run(name: &str, scheduled: bool) -> Result<()> {
     Ok(())
 }
 
+/// Sends the prompt to the thread's agent as a new unattended run. None
+/// when the agent is at work or waits for an answer: the prompt would land
+/// in the middle of that.
+fn continue_run(mut thread: Thread, prompt: &str) -> Result<Option<Thread>> {
+    let live = match (live_session(&thread)?, &thread.agent_block) {
+        (Some(session), Some(block)) => Some((session.to_string(), block.clone())),
+        _ => None,
+    };
+    // The agent's own report, when it still runs in its terminal.
+    let reported = live.as_ref().and_then(|(session, block)| {
+        let reply = rex::program_status(session, block).ok()?;
+        let records = reply.get("records")?.as_array()?.clone();
+        let root = records.into_iter().find(|r| r.get("id").and_then(|id| id.as_str()).unwrap_or("").is_empty())?;
+        root["state"].as_str().map(str::to_string)
+    });
+    if matches!(reported.as_deref(), Some("working") | Some("blocked")) {
+        return Ok(None);
+    }
+    thread.prompts_before = agent::conversation(&thread).prompts;
+    thread.unattended = true;
+    thread.state = State::Working;
+    match (live, reported) {
+        // The agent waits at its prompt: type the message there.
+        (Some((session, block)), Some(_)) => {
+            store::save(&mut thread)?;
+            let line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+            rex::submit(&session, &block, &line)?;
+        }
+        // The agent is gone, or the thread is settled: start it again.
+        (live, _) => {
+            if let Some((session, _)) = live {
+                rex::kill_session(&session)?;
+            }
+            thread.next_prompt = Some(prompt.to_string());
+            open_session(&mut thread)?;
+        }
+    }
+    Ok(Some(thread))
+}
+
 fn automation_pause(name: &str, paused: bool) -> Result<()> {
-    Config::load()?.automation(name)?;
+    automation::find(&Config::load()?, name)?;
     automation::set_paused(name, paused)?;
-    println!("{name}: {}", if paused { "paused" } else { "on" });
+    println!("{name}: {}", if paused { "disabled" } else { "enabled" });
     Ok(())
 }
 
@@ -423,6 +551,9 @@ fn create(
         origin: if automation.is_some() { Origin::Automation } else { Origin::Manual },
         automation: automation.map(str::to_string),
         unattended: automation.is_some(),
+        prompts_before: 0,
+        next_prompt: None,
+        last_message: None,
         rex_session: None,
         agent_block: None,
         agent_status: None,
@@ -568,7 +699,10 @@ fn list(states: &[State], json: bool, porcelain: bool) -> Result<()> {
         for t in &threads {
             let issue = t.issue.as_ref().map(|i| i.id.as_str()).unwrap_or_default();
             let pr = t.pr.as_ref().map(|pr| format!("#{} {}", pr.number, pr.state.to_lowercase())).unwrap_or_default();
-            println!("{}\t{}\t{}\t{}\t{issue}\t{pr}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
+            // One line of it: a porcelain line holds no tab and no newline.
+            let said = t.last_message.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+            let said: String = said.chars().take(200).collect();
+            println!("{}\t{}\t{}\t{}\t{issue}\t{pr}\t{said}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
         }
         return Ok(());
     }
@@ -745,8 +879,12 @@ fn reopen(name: Option<&str>) -> Result<()> {
 /// Runs the thread's agent in this terminal. When the agent exits, the
 /// terminal becomes a shell in the workspace, so the tab stays.
 fn run_agent(id: &str) -> Result<()> {
-    let thread = store::find(Some(id))?;
+    let mut thread = store::find(Some(id))?;
     let argv = agent::command(&thread)?;
+    // Sent once: the next time the agent is resumed, it only resumes.
+    if thread.next_prompt.take().is_some() {
+        store::save(&mut thread)?;
+    }
     if let Err(err) = Command::new(&argv[0]).args(&argv[1..]).status() {
         eprintln!("trex: cannot run {}: {err}", argv[0]);
     }

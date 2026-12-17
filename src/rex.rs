@@ -59,6 +59,12 @@ pub fn session_exists(session_id: &str) -> Result<bool> {
     }))
 }
 
+/// Types `text` into a terminal and presses Enter.
+pub fn submit(session_id: &str, block_id: &str, text: &str) -> Result<()> {
+    rex(&["send", "-s", session_id, "-b", block_id, text])?;
+    rex(&["send-key", "-s", session_id, "-b", block_id, "enter"]).map(|_| ())
+}
+
 pub fn kill_session(session_id: &str) -> Result<()> {
     rex(&["kill", session_id]).map(|_| ())
 }

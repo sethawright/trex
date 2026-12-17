@@ -64,6 +64,10 @@ impl PullRequest {
     }
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Thread {
     /// The repo's folder name, such as `api`, or `scratch` for a thread
@@ -111,6 +115,16 @@ pub struct Thread {
     /// in an error. While true, the run settles when the agent finishes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unattended: bool,
+    /// How many prompts the conversation had before this run's own. More
+    /// than one above it means that you wrote to the agent.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub prompts_before: u64,
+    /// A message for the agent the next time its conversation is resumed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_prompt: Option<String>,
+    /// The agent's last message, as of the last time it stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     /// Fields this build does not know. A newer trex wrote them, and an

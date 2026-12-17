@@ -145,6 +145,26 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
     if status.is_some() || !thread.unattended {
         thread.agent_status = status;
     }
+    // What the agent said last, for a list to show.
+    if state == State::Attn && reported.is_some() {
+        // The agent may report that it finished a moment before it saves
+        // the turn. A finished turn ends in something the agent said.
+        let mut said = crate::agent::conversation(thread);
+        for _ in 0..6 {
+            if reported.as_deref() != Some("done") || said.answered {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            said = crate::agent::conversation(thread);
+        }
+        if let Some(message) = said.last_message {
+            thread.last_message = Some(message.chars().take(600).collect());
+        }
+        // You wrote to the agent during the run, so the thread is yours.
+        if said.prompts > thread.prompts_before + 1 {
+            thread.unattended = false;
+        }
+    }
     if thread.unattended {
         match reported.as_deref() {
             // It finished and asked nothing: the run is over.

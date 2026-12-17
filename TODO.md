@@ -155,6 +155,13 @@ decided, what is built, and what is left.
       runs, pauses, and resumes. A run settles itself when its agent
       finishes with nothing asked, checked live with Pi; one whose agent
       asks goes to Attn, checked live with Claude Code.
+- [x] Automations made on a machine: `trex automation new` and `delete`,
+      kept in the state folder. `ctrl+f` `r` is a menu for all of it.
+- [x] `continue`: every run goes to one thread
+- [x] The agent's last message is kept on the thread, read from the
+      agent's saved conversation, and shown in the thread pickers
+- [x] A run that you write to stays open: the saved conversation has more
+      prompts than the run sent
 
 ## To do
 
@@ -169,7 +176,6 @@ decided, what is built, and what is left.
       Decide if it should keep only the folders that hold `rex` and `git`.
 - [ ] After a rebuild, the watcher runs the old binary until `trex install`
       is run again. Make the build or the install step do that.
-- [ ] Store the agent's last message on the thread
 - [ ] New fields in the thread record need `#[serde(default)]`, so that a
       running watcher from an older build can still read records
 - [ ] Decide what `trex list` shows for a thread whose session was closed by
@@ -203,13 +209,12 @@ decided, what is built, and what is left.
 
 ### Automations
 
-- [ ] Keep the agent's last message on a settled run, to show in the picker.
-      The status an agent reports holds its session name, not its last
-      message, so this needs each agent's saved conversation.
-- [ ] Destination: continue one thread, in place of a new thread each run
-- [ ] Run now, pause, and resume from Rex. Today they are commands.
-- [ ] A run cannot tell that you typed to an agent at work. It still settles
-      when that agent finishes.
+- [ ] Try the automations menu in the app: it is tested with a stand-in for
+      the palette
+- [ ] Edit an automation from the menu. Today: delete it and make it again,
+      or edit its file in the state folder.
+- [ ] Choose the model in the "new automation" menu
+- [ ] A continued run types its prompt as one line into an open agent
 
 ### Browser access
 

@@ -116,6 +116,7 @@ author uses, with `ctrl+f` as the prefix:
 | `s` | `trex_threads_settled` | Go to a settled thread, which reopens it. |
 | `d` | `trex_settle` | Settle the thread of the session you are in. |
 | `x` | `trex_delete` | Delete a settled thread: its worktree, branch, and record. Asks again when work would be lost. |
+| `r` | `trex_automations` | Automations: make one, or pick one to run now, enable, disable, or delete. |
 | `g` | `trex_panel_git` | The `git` panel: lazygit. |
 | `e` | `trex_panel_files` | The `files` panel: your `$EDITOR`. |
 | `enter` | `trex_panel_shell` | The `shell` panel. |
@@ -205,40 +206,54 @@ key_command = ["op", "read", "op://Private/Linear API key/credential"]
 
 ### Automations
 
-An automation starts a thread by itself on a schedule.
+An automation starts a thread by itself on a schedule. Make one from Rex
+with `ctrl+f` `r`, or from a shell:
+
+```sh
+trex automation new triage --schedule "weekdays 09:00" --project api \
+  --prompt "Look over the open pull requests and say what needs me."
+trex automation list             # name, schedule, project, state, last run
+trex automation run triage       # start a run now
+trex automation disable triage   # skip the scheduled runs
+trex automation enable triage
+trex automation delete triage    # its threads stay
+```
+
+Leave out `--project` for an automation with no project: its runs work in
+a scratch folder. `--model`, `--workspace`, and `--base` are as for
+`trex new`, and each one left out comes from your defaults.
+
+A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
+`daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.
+A machine that was asleep at the time runs a timed automation once when it
+wakes.
+
+A run is a normal thread with an interactive agent in a Rex session, named
+after the automation and the day, such as `api/triage-1217`. With
+`--continue`, every run goes to one thread instead: the prompt is sent to
+the same conversation, which is opened again if it was settled. A run is
+skipped while that thread's agent is at work or waits for your answer.
+
+When the agent finishes and asked you nothing, the run settles itself. The
+settled list shows what the agent said last, and opening the thread shows
+the rest. When the agent asks a question or stops in an error, or you write
+to it during the run, the thread goes to Attn and stays open, and it is
+yours from then on.
+
+An automation made this way belongs to the machine it was made on. To share
+one between machines, put it in the config file instead, and run
+`trex install` on each machine after you change it:
 
 ```toml
 [automations.triage]
 schedule = "weekdays 09:00"
 prompt = "Look over the open pull requests and say what needs me."
-project = "api"                     # left out: a thread with no project
-model = "claude/claude-opus-5-5"    # workspace, base, and model are optional;
-                                    # each one left out comes from the defaults
-host = "studio"                     # left out: every machine with this config
+project = "api"        # left out: no project
+continue = true        # left out: a new thread each run
+host = "studio"        # left out: every machine with this config runs it
 ```
 
-A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
-`daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.
-
-Run `trex install` after you add, change, or remove an automation. It gives
-each one a launchd job on the machine and removes the jobs of those that are
-gone. If the config is on more than one machine, give an automation a
-`host`, or each machine runs it. `trex status` prints the machine's name.
-
-```sh
-trex automation list           # name, schedule, project, on or paused, last run
-trex automation run triage     # start a run now
-trex automation pause triage   # skip the scheduled runs on this machine
-trex automation resume triage
-```
-
-A run is a normal thread, named after the automation and the day, such as
-`api/triage-1217`, with an interactive agent in a Rex session. When the agent
-finishes and asked you nothing, the run settles itself: find it with the
-settled list, and open it to read the result or carry on. When the agent
-asks a question or stops in an error, the thread goes to Attn and stays
-open, and it is yours from then on. A machine that was asleep at the time
-runs a timed automation once when it wakes.
+`trex status` prints the machine's name for `host`.
 
 ### Linear and pull requests
 

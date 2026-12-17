@@ -31,7 +31,7 @@ use crate::agent::Agent;
 use crate::automation::Automation;
 use crate::store;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Workspace {
     /// Its own worktree and branch
@@ -42,10 +42,13 @@ pub enum Workspace {
 
 /// One place's settings. A setting left out is None, and the next place is
 /// asked.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
 pub struct Settings {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<Workspace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
 }
 
@@ -123,13 +126,9 @@ impl Config {
 
     /// Settles every setting for a new thread in `project`. `flags` holds
     /// what the command line gave.
-    /// The automations, in the order of their names.
-    pub fn automations(&self) -> impl Iterator<Item = (&String, &Automation)> {
-        self.automations.iter()
-    }
-
-    pub fn automation(&self, name: &str) -> Result<&Automation> {
-        self.automations.get(name).with_context(|| format!("the config has no automation called {name:?}"))
+    /// The automations that the config file defines.
+    pub fn automations(&self) -> &std::collections::BTreeMap<String, Automation> {
+        &self.automations
     }
 
     pub fn resolve(&self, project: &str, flags: Settings) -> Result<Resolved> {

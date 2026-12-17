@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::automation;
+use crate::automation::{self, Automation};
 use crate::config::Config;
 use crate::store;
 
@@ -120,25 +120,43 @@ pub fn automations_log() -> Result<PathBuf> {
     Ok(store::state_dir()?.join("automations.log"))
 }
 
-/// Gives each automation of the config that runs on this machine a job,
-/// and removes the job of one that the config no longer has.
-fn install_automations(trex: &Path, path_var: &str) -> Result<()> {
-    let config = Config::load()?;
-    let log = automations_log()?;
+/// Gives one automation its job. The job gets the watcher's PATH when the
+/// watcher is installed: this may run from Rex, whose PATH is shorter.
+pub fn install_automation(name: &str, automation: &Automation) -> Result<()> {
+    automation::check_name(name)?;
+    let schedule = automation::parse_schedule(&automation.schedule).with_context(|| format!("automation {name}"))?;
+    let trex = std::env::current_exe().context("cannot find the trex program")?;
+    let watcher = std::fs::read_to_string(job_file(LABEL)?).unwrap_or_default();
+    let path_var = watcher
+        .split_once("<key>PATH</key>")
+        .and_then(|(_, rest)| Some(rest.split_once("<string>")?.1.split_once("</string>")?.0))
+        .map(|path| path.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+        .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+    let label = format!("{AUTO}{name}");
+    let args = ["automation", "run", name, "--scheduled"];
+    load(&label, &plist(&label, &trex, &args, &schedule.launchd(), &path_var, &automations_log()?))?;
+    Ok(())
+}
+
+/// Removes one automation's job.
+pub fn remove_automation(name: &str) -> Result<bool> {
+    unload(&format!("{AUTO}{name}"))
+}
+
+/// Gives each automation that runs on this machine a job, and removes the
+/// job of one that is gone.
+fn install_automations() -> Result<()> {
     let mut wanted = Vec::new();
-    for (name, automation) in config.automations() {
-        automation::check_name(name)?;
-        let schedule = automation::parse_schedule(&automation.schedule).with_context(|| format!("automation {name}"))?;
-        if !automation.runs_here() {
+    for (name, known) in automation::all(&Config::load()?)? {
+        if !known.automation.runs_here() {
             continue;
         }
-        let args = ["automation", "run", name, "--scheduled"];
-        load(&format!("{AUTO}{name}"), &plist(&format!("{AUTO}{name}"), trex, &args, &schedule.launchd(), path_var, &log))?;
-        println!("automation installed: {name}, {}", automation.schedule);
-        wanted.push(name.clone());
+        install_automation(&name, &known.automation)?;
+        println!("automation installed: {name}, {}", known.automation.schedule);
+        wanted.push(name);
     }
     for name in automation_jobs()? {
-        if !wanted.contains(&name) && unload(&format!("{AUTO}{name}"))? {
+        if !wanted.contains(&name) && remove_automation(&name)? {
             println!("automation removed: {name}");
         }
     }
@@ -170,7 +188,7 @@ pub fn install() -> Result<()> {
     let file = load(LABEL, &plist(LABEL, &trex, &["watch"], ALWAYS, &path_var, &log))?;
     println!("watcher installed: {}", file.display());
     println!("log: {}", log.display());
-    install_automations(&trex, &path_var)
+    install_automations()
 }
 
 /// Stops the watcher and removes every job. Threads and config stay.
