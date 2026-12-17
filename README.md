@@ -66,7 +66,14 @@ trex install
 
 `trex install` adds a launchd job that keeps `trex watch` running. The watcher
 reads Rex's event stream and keeps each thread's state in step with what its
-agent reports. Run `trex install` again after each build.
+agent reports.
+
+After that, trex keeps the machine set up by itself. Each command checks, and
+puts right what is out of step: a watcher that runs an older build is
+started again, a routine whose file changed gets its schedule, and anything
+missing is installed. Run `trex install` yourself to see why something is
+not right. `trex uninstall` turns all of this off until the next
+`trex install`.
 
 ## Use
 
@@ -287,7 +294,7 @@ checks the file and gives the routine its schedule, as a launchd job. A
 file with a mistake is opened again. A new file that you quit with no change
 is removed. The template names this machine as `host`, so that a config
 folder shared between machines does not run it on each one. If you change a
-file some other way, run `trex install`.
+file some other way, the next trex command gives it its schedule.
 
 A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
 `daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.

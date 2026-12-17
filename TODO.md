@@ -167,6 +167,9 @@ decided, what is built, and what is left.
 - [x] A skill for agents: `trex install` puts it in the agents' skills
       folders, and `trex skill show` prints the guide, which is part of the
       program.
+- [x] trex keeps itself installed: each command installs what is missing,
+      restarts a watcher that runs an older build, and schedules a routine
+      whose file changed. `trex uninstall` turns that off.
 
 ## To do
 
@@ -176,11 +179,8 @@ decided, what is built, and what is left.
 
 ### Watcher and states
 
-- [ ] Run `trex install` on every host, from the dotfiles install step
 - [ ] `trex install` copies the installing shell's whole PATH into the job.
       Decide if it should keep only the folders that hold `rex` and `git`.
-- [ ] After a rebuild, the watcher runs the old binary until `trex install`
-      is run again. Make the build or the install step do that.
 - [ ] New fields in the thread record need `#[serde(default)]`, so that a
       running watcher from an older build can still read records
 - [ ] Decide what `trex list` shows for a thread whose session was closed by

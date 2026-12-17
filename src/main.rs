@@ -198,6 +198,11 @@ enum RoutineCmd {
 }
 
 fn main() {
+    // A reader that stops early, such as `head`, ends trex quietly, as it
+    // ends other commands. Rust would otherwise fail on the next print.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     if let Err(err) = run(Cli::parse()) {
         eprintln!("trex: {err:#}");
         std::process::exit(1);
@@ -205,6 +210,11 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    // Every command but these keeps the machine set up as it goes.
+    let own_setup = matches!(cli.command, Cmd::Install | Cmd::Uninstall | Cmd::Watch | Cmd::Agent { .. } | Cmd::Skill { .. });
+    if !own_setup {
+        install::ensure();
+    }
     match cli.command {
         Cmd::New { prompt, name, project, no_project, model, workspace, base, issue } => {
             let prompt = (!prompt.is_empty()).then(|| prompt.join(" "));

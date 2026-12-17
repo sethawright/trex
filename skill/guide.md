@@ -121,8 +121,9 @@ trex routine delete NAME     # remove the file; its threads stay
 ```
 
 To make or change a routine yourself, write the file, then run
-`trex install`, which checks every routine and gives each its schedule.
-Then run `trex routine list` and confirm the state is `enabled`.
+`trex routine list`: trex gives a changed routine its schedule as it runs.
+Confirm that the state is `enabled`. A state of `broken` means the file has
+a mistake: `trex install` says what it is.
 `trex routine new NAME` and `edit NAME` open an editor for a person; with
 no terminal they only print the file's path.
 

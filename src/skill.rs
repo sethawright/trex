@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 
 use crate::store;
 
@@ -76,10 +76,6 @@ pub fn status() -> Result<()> {
 }
 
 pub fn show() -> Result<()> {
-    use std::io::Write;
-    // A reader that stops early, such as `head`, is not an error.
-    match std::io::stdout().write_all(GUIDE.as_bytes()) {
-        Err(err) if err.kind() != std::io::ErrorKind::BrokenPipe => bail!(err),
-        _ => Ok(()),
-    }
+    print!("{GUIDE}");
+    Ok(())
 }

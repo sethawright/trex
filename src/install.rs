@@ -202,9 +202,97 @@ pub fn install() -> Result<()> {
     std::fs::create_dir_all(log.parent().expect("the log has a folder"))?;
     let path_var = std::env::var("PATH").unwrap_or_default();
     let file = load(LABEL, &plist(LABEL, &trex, &["watch"], ALWAYS, &path_var, &log))?;
+    if let Ok(off) = off_file() {
+        let _ = std::fs::remove_file(off);
+    }
     println!("watcher installed: {}", file.display());
     println!("log: {}", log.display());
     install_routines()
+}
+
+/// What identifies the trex program file: it changes when trex is built
+/// again.
+fn program_stamp() -> Option<String> {
+    let meta = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(format!("{}:{}", modified.as_nanos(), meta.len()))
+}
+
+fn stamp_file() -> Result<PathBuf> {
+    Ok(store::state_dir()?.join("watch.stamp"))
+}
+
+/// The watcher says which build it is, when it starts.
+pub fn write_stamp() {
+    if let (Ok(file), Some(stamp)) = (stamp_file(), program_stamp()) {
+        let _ = std::fs::write(file, stamp);
+    }
+}
+
+/// `trex uninstall` leaves this file, so that the next command does not
+/// install everything again.
+fn off_file() -> Result<PathBuf> {
+    Ok(store::state_dir()?.join("auto-install-off"))
+}
+
+/// True when a routine's file and its job are out of step: the file is
+/// newer than the job, a routine of this machine has no job, or a job has
+/// no file. A file that cannot be read is skipped: it is fixed by hand.
+fn routines_changed() -> bool {
+    let Ok(routines) = routine::all() else {
+        return false;
+    };
+    let jobs = routine_jobs().unwrap_or_default();
+    let changed = |file: &Path| std::fs::metadata(file).and_then(|m| m.modified()).ok();
+    for (name, routine) in &routines {
+        let Ok(routine) = routine else {
+            continue;
+        };
+        if routine::parse_schedule(&routine.schedule).is_err() {
+            continue;
+        }
+        let has_job = jobs.contains(name);
+        if routine.runs_here() != has_job {
+            return true;
+        }
+        let (Ok(file), Ok(job)) = (routine::file(name), job_file(&format!("{ROUTINE}{name}"))) else {
+            continue;
+        };
+        if has_job && changed(&file) > changed(&job) {
+            return true;
+        }
+    }
+    jobs.iter().any(|name| !routines.contains_key(name))
+}
+
+/// Keeps the machine set up with no `trex install`: run before each
+/// command. It installs what is missing, restarts a watcher that runs an
+/// older build, and gives a changed routine its schedule. It says nothing,
+/// and a failure waits for a `trex install`, which says why.
+pub fn ensure() {
+    let default_setup = std::env::var_os("TREX_STATE_DIR").is_none() && std::env::var_os("TREX_CONFIG").is_none();
+    if !cfg!(target_os = "macos") || !default_setup || off_file().is_ok_and(|file| file.exists()) {
+        return;
+    }
+    let installed = job_file(LABEL).is_ok_and(|file| file.exists());
+    if !installed || routines_changed() {
+        if let Ok(trex) = std::env::current_exe() {
+            let _ = Command::new(trex)
+                .arg("install")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        return;
+    }
+    // A watcher from before the stamp wrote none: it is an older build too.
+    let running = stamp_file().ok().and_then(|file| std::fs::read_to_string(file).ok());
+    if running != program_stamp() {
+        if let Ok(domain) = domain() {
+            let _ = launchctl(&["kickstart", "-k", &format!("{domain}/{LABEL}")]);
+        }
+    }
 }
 
 /// Stops the watcher and removes every job. Threads and config stay.
@@ -212,6 +300,9 @@ pub fn uninstall() -> Result<()> {
     for name in routine_jobs()? {
         unload(&format!("{ROUTINE}{name}"))?;
         println!("routine removed: {name}");
+    }
+    if let Ok(off) = off_file() {
+        let _ = std::fs::write(off, "");
     }
     if unload(LABEL)? {
         println!("watcher removed: {}", job_file(LABEL)?.display());

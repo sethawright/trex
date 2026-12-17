@@ -22,6 +22,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(600);
 /// Runs until killed. When the event stream ends, as it does when the Rex
 /// server restarts, it starts again.
 pub fn run() -> Result<()> {
+    crate::install::write_stamp();
     std::thread::spawn(|| loop {
         if let Err(err) = crate::sync() {
             eprintln!("trex watch: sync: {err:#}");
