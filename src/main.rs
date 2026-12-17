@@ -3,7 +3,6 @@
 
 mod agent;
 mod automation;
-use automation::Automation;
 mod config;
 mod git;
 mod install;
@@ -118,8 +117,8 @@ enum Cmd {
         /// project/slug, or the slug [default: the thread of the current directory]
         thread: Option<String>,
     },
-    /// Threads that start themselves on a schedule, from the config's
-    /// [automations] sections
+    /// Threads that start themselves on a schedule: one file each, in the
+    /// automations folder beside the config file
     #[command(visible_alias = "auto")]
     Automation {
         #[command(subcommand)]
@@ -143,33 +142,18 @@ enum Cmd {
 #[derive(Subcommand)]
 enum AutoCmd {
     /// List the automations: name, schedule, project, whether it is on,
-    /// last run, where it is defined, with tabs between
+    /// last run, file, with tabs between
     List,
-    /// Make an automation on this machine and give it its schedule
+    /// Make an automation's file from a template and open it in your
+    /// editor. It is scheduled when you save and quit
     New {
         /// Lowercase letters, digits, and dashes
         name: String,
-        /// "every 30m", "hourly", "daily 09:00", "weekdays 09:00", "mon,thu 14:30"
-        #[arg(short, long)]
-        schedule: String,
-        /// The agent's first message of each run
-        #[arg(long)]
-        prompt: String,
-        /// The project: a name looked up in project_dirs, or a path in its
-        /// repo [default: no project]
-        #[arg(short, long)]
-        project: Option<String>,
-        /// Send each run to one thread, in place of a new thread each run
-        #[arg(long = "continue")]
-        continues: bool,
-        #[arg(short, long)]
-        model: Option<String>,
-        #[arg(short, long, value_enum)]
-        workspace: Option<Workspace>,
-        #[arg(short, long)]
-        base: Option<String>,
     },
-    /// Delete an automation that was made on this machine. Its threads stay
+    /// Open an automation's file in your editor, and schedule it again when
+    /// you quit
+    Edit { name: String },
+    /// Delete an automation's file and its schedule. Its threads stay
     Delete { name: String },
     /// Start a run now
     Run {
@@ -206,10 +190,8 @@ fn run(cli: Cli) -> Result<()> {
             AutoCmd::Disable { name } => automation_pause(&name, true),
             AutoCmd::Enable { name } => automation_pause(&name, false),
             AutoCmd::Delete { name } => automation_delete(&name),
-            AutoCmd::New { name, schedule, prompt, project, continues, model, workspace, base } => {
-                let settings = Settings { workspace, base, model };
-                automation_new(&name, Automation { schedule, prompt, project, host: None, continues, settings })
-            }
+            AutoCmd::New { name } => automation_new(&name),
+            AutoCmd::Edit { name } => automation_edit(&name, None),
         },
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
@@ -262,40 +244,42 @@ fn new(
 }
 
 fn automations() -> Result<()> {
-    let config = Config::load()?;
     let jobs = install::automation_jobs()?;
     let threads = store::all()?;
-    for (name, known) in automation::all(&config)? {
-        let automation = &known.automation;
+    for (name, automation) in automation::all()? {
+        let file = automation::file(&name)?;
+        let last = threads.iter().filter(|t| t.automation.as_deref() == Some(name.as_str())).map(|t| t.created_at.as_str()).max();
+        let last = last.unwrap_or("never");
+        let automation = match automation.and_then(|a| automation::parse_schedule(&a.schedule).map(|_| a)) {
+            Ok(automation) => automation,
+            Err(_) => {
+                println!("{name}\t\t\tbroken: edit it\t{last}\t{}", file.display());
+                continue;
+            }
+        };
         let on = if !automation.runs_here() {
             format!("on {}", automation.host.as_deref().unwrap_or_default())
         } else if !jobs.contains(&name) {
-            "not installed".to_string()
+            "not scheduled: run trex install".to_string()
         } else if automation::is_paused(&name)? {
             "disabled".to_string()
         } else {
             "enabled".to_string()
         };
-        let last = threads.iter().filter(|t| t.automation.as_deref() == Some(name.as_str())).map(|t| t.created_at.as_str()).max();
         let project = automation.project.as_deref().unwrap_or(config::SCRATCH);
-        let from = if known.local { "this machine" } else { "config" };
-        println!("{name}\t{}\t{project}\t{on}\t{}\t{from}", automation.schedule, last.unwrap_or("never"));
+        println!("{name}\t{}\t{project}\t{on}\t{last}\t{}", automation.schedule, file.display());
     }
     Ok(())
 }
 
-/// Makes an automation on this machine and schedules it.
-fn automation_new(name: &str, automation: Automation) -> Result<()> {
-    automation::check_name(name)?;
+/// Reads an automation's file and checks all that a run would need.
+fn automation_check(name: &str) -> Result<automation::Automation> {
+    let automation = automation::read(name)?;
     automation::parse_schedule(&automation.schedule)?;
+    if automation.prompt.is_empty() {
+        bail!("the prompt is empty");
+    }
     let config = Config::load()?;
-    if automation::all(&config)?.contains_key(name) {
-        bail!("there is already an automation called {name:?}");
-    }
-    if automation.prompt.trim().is_empty() {
-        bail!("an automation needs a prompt");
-    }
-    // Checked now, so that the first run does not fail on them.
     let project = match &automation.project {
         Some(project) => {
             let repo = find_repo(&config, Some(project.clone()))?;
@@ -304,27 +288,90 @@ fn automation_new(name: &str, automation: Automation) -> Result<()> {
         None => config::SCRATCH.to_string(),
     };
     config.resolve(&project, automation.settings.clone())?;
-    automation::save_local(name, &automation)?;
-    install::install_automation(name, &automation)?;
-    println!("{name}: enabled, {}", automation.schedule);
-    Ok(())
+    Ok(automation)
+}
+
+/// Makes an automation's file from the template, then opens it.
+fn automation_new(name: &str) -> Result<()> {
+    automation::check_name(name)?;
+    let file = automation::file(name)?;
+    if file.exists() {
+        bail!("there is already an automation called {name:?}; to change it: trex automation edit {name}");
+    }
+    let template = automation::template(name);
+    std::fs::create_dir_all(automation::dir()?)?;
+    std::fs::write(&file, &template).with_context(|| format!("cannot write {}", file.display()))?;
+    automation_edit(name, Some(&template))
+}
+
+/// Opens the automation's file in the editor until it is right, then
+/// brings its schedule in step with it. `template` is what a new file
+/// started as: left unchanged, the file is removed again.
+fn automation_edit(name: &str, template: Option<&str>) -> Result<()> {
+    use std::io::IsTerminal;
+    automation::check_name(name)?;
+    let file = automation::file(name)?;
+    if !file.exists() {
+        bail!("there is no automation called {name:?}; to make it: trex automation new {name}");
+    }
+    // With no terminal there is no editor: the file is yours to fill in.
+    if !std::io::stdin().is_terminal() {
+        println!("{}", file.display());
+        return Ok(());
+    }
+    let editor = ["VISUAL", "EDITOR"].iter().find_map(|var| std::env::var(var).ok().filter(|e| !e.trim().is_empty()));
+    let editor = editor.unwrap_or_else(|| "nvim".to_string());
+    let mut words = editor.split_whitespace();
+    let program = words.next().unwrap_or("nvim");
+    let args: Vec<&str> = words.collect();
+    loop {
+        let status = Command::new(program).args(&args).arg(&file).status().with_context(|| format!("cannot run {program}"))?;
+        if !status.success() {
+            bail!("{program} did not end well; the file is as it left it: {}", file.display());
+        }
+        if template.is_some_and(|template| std::fs::read_to_string(&file).is_ok_and(|text| text == template)) {
+            std::fs::remove_file(&file)?;
+            println!("{name}: not changed, so nothing was made");
+            return Ok(());
+        }
+        match automation_check(name) {
+            Ok(automation) => {
+                if install::sync_automation(name, &automation)? {
+                    println!("{name}: scheduled, {}", automation.schedule);
+                } else {
+                    println!("{name}: saved; it runs on {}", automation.host.as_deref().unwrap_or_default());
+                }
+                return Ok(());
+            }
+            Err(err) => {
+                eprintln!("trex: {name}: {err:#}");
+                eprint!("Press Enter to edit it again, or ctrl+c to leave the file as it is. ");
+                let mut line = String::new();
+                if std::io::stdin().read_line(&mut line)? == 0 {
+                    bail!("the automation is not scheduled until its file is right");
+                }
+            }
+        }
+    }
 }
 
 fn automation_delete(name: &str) -> Result<()> {
-    if !automation::find(&Config::load()?, name)?.local {
-        bail!("{name} is defined in the config file; remove its section there, then run trex install");
+    automation::check_name(name)?;
+    let file = automation::file(name)?;
+    if !file.exists() {
+        bail!("there is no automation called {name:?}");
     }
     install::remove_automation(name)?;
-    automation::delete_local(name)?;
+    std::fs::remove_file(&file).with_context(|| format!("cannot remove {}", file.display()))?;
+    automation::set_paused(name, false)?;
     println!("{name}: deleted");
     Ok(())
 }
 
 /// Starts a run of the automation: a thread named after it and the day.
 fn automation_run(name: &str, scheduled: bool) -> Result<()> {
-    let config = Config::load()?;
-    let automation = automation::find(&config, name)?.automation;
     automation::check_name(name)?;
+    let automation = automation::read(name)?;
     if scheduled && (automation::is_paused(name)? || !automation.runs_here()) {
         println!("{}\t{name}\tskipped", store::now());
         return Ok(());
@@ -399,7 +446,7 @@ fn continue_run(mut thread: Thread, prompt: &str) -> Result<Option<Thread>> {
 }
 
 fn automation_pause(name: &str, paused: bool) -> Result<()> {
-    automation::find(&Config::load()?, name)?;
+    automation::read(name)?;
     automation::set_paused(name, paused)?;
     println!("{name}: {}", if paused { "disabled" } else { "enabled" });
     Ok(())

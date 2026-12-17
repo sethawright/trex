@@ -8,7 +8,6 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 
 use crate::automation::{self, Automation};
-use crate::config::Config;
 use crate::store;
 
 const LABEL: &str = "dev.trex.watch";
@@ -143,17 +142,34 @@ pub fn remove_automation(name: &str) -> Result<bool> {
     unload(&format!("{AUTO}{name}"))
 }
 
+/// Brings one automation's job in step with its file: a job when it runs
+/// on this machine, and none when it does not. True when it has a job.
+pub fn sync_automation(name: &str, automation: &Automation) -> Result<bool> {
+    if automation.runs_here() {
+        install_automation(name, automation)?;
+        return Ok(true);
+    }
+    remove_automation(name)?;
+    Ok(false)
+}
+
 /// Gives each automation that runs on this machine a job, and removes the
-/// job of one that is gone.
+/// job of one whose file is gone.
 fn install_automations() -> Result<()> {
     let mut wanted = Vec::new();
-    for (name, known) in automation::all(&Config::load()?)? {
-        if !known.automation.runs_here() {
-            continue;
+    for (name, automation) in automation::all()? {
+        match automation.and_then(|automation| Ok((sync_automation(&name, &automation)?, automation))) {
+            Ok((true, automation)) => {
+                println!("automation installed: {name}, {}", automation.schedule);
+                wanted.push(name);
+            }
+            Ok((false, _)) => {}
+            Err(err) => {
+                eprintln!("trex: automation {name}: {err:#}");
+                // Its job stays as it was until the file is mended.
+                wanted.push(name);
+            }
         }
-        install_automation(&name, &known.automation)?;
-        println!("automation installed: {name}, {}", known.automation.schedule);
-        wanted.push(name);
     }
     for name in automation_jobs()? {
         if !wanted.contains(&name) && remove_automation(&name)? {

@@ -1,34 +1,32 @@
 //! Automations: threads that start themselves on a schedule.
 //!
+//! An automation is a file, `automations/NAME.toml` beside the config file:
+//!
 //! ```toml
-//! [automations.triage]
 //! schedule = "weekdays 09:00"
 //! prompt = "Look over the open pull requests and say what needs me."
 //! project = "api"                 # left out: a thread with no project
 //! model = "claude/claude-opus-5-5"   # workspace, base, and model are as in
 //!                                    # [defaults], which they override
-//! host = "studio"                 # left out: every machine with this config
+//! host = "studio"                 # left out: every machine with this file
 //! continue = true                 # left out: each run is a new thread
 //! ```
 //!
-//! An automation is also made with `trex automation new`, or from Rex. That
-//! one belongs to its machine: it is a file of the same form in trex's
-//! state folder, not a part of the config.
-//!
-//! `trex install` gives each automation a launchd job, which runs
-//! `trex automation run NAME --scheduled` when it is due. A run is a normal
-//! thread with an interactive agent. It settles itself when the agent
-//! finishes with no question asked.
+//! `trex automation new NAME` makes the file from a template and opens it
+//! in your editor. Each automation that runs on the machine has a launchd
+//! job, which runs `trex automation run NAME --scheduled` when it is due. A
+//! run is a normal thread with an interactive agent. It settles itself when
+//! the agent finishes with no question asked.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
-use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, Settings};
+use crate::config::{self, Settings};
 use crate::store;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -160,58 +158,76 @@ impl Automation {
     }
 }
 
-/// Where the automations made on this machine are kept, one file each.
-fn local_dir() -> Result<PathBuf> {
-    Ok(store::state_dir()?.join("automations"))
+/// The folder of the automation files: `automations`, beside the config file.
+pub fn dir() -> Result<PathBuf> {
+    let config = config::path()?;
+    Ok(config.parent().context("the config file has no folder")?.join("automations"))
 }
 
-fn local_file(name: &str) -> Result<PathBuf> {
-    Ok(local_dir()?.join(format!("{name}.toml")))
+pub fn file(name: &str) -> Result<PathBuf> {
+    Ok(dir()?.join(format!("{name}.toml")))
 }
 
-/// An automation and where it is from.
-pub struct Known {
-    pub automation: Automation,
-    /// True when it was made on this machine. False: the config has it.
-    pub local: bool,
+/// Reads one automation's file.
+pub fn read(name: &str) -> Result<Automation> {
+    let path = file(name)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => bail!("there is no automation called {name:?}"),
+        Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let mut automation: Automation = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+    automation.prompt = automation.prompt.trim().to_string();
+    Ok(automation)
 }
 
-/// Every automation: the config's, then this machine's own.
-pub fn all(config: &Config) -> Result<BTreeMap<String, Known>> {
-    let mut found: BTreeMap<String, Known> = config
-        .automations()
-        .iter()
-        .map(|(name, automation)| (name.clone(), Known { automation: automation.clone(), local: false }))
-        .collect();
-    let Ok(entries) = std::fs::read_dir(local_dir()?) else {
+/// Every automation file by name, each read or the reason it cannot be.
+pub fn all() -> Result<BTreeMap<String, Result<Automation>>> {
+    let mut found = BTreeMap::new();
+    let Ok(entries) = std::fs::read_dir(dir()?) else {
         return Ok(found);
     };
     for path in entries.flatten().map(|entry| entry.path()) {
-        let (Some(name), Some("toml")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) else {
-            continue;
-        };
-        let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
-        let automation = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
-        found.entry(name.to_string()).or_insert(Known { automation, local: true });
+        if let (Some(name), Some("toml")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) {
+            found.insert(name.to_string(), read(name));
+        }
     }
     Ok(found)
 }
 
-pub fn find(config: &Config, name: &str) -> Result<Known> {
-    all(config)?.remove(name).with_context(|| format!("there is no automation called {name:?}"))
-}
+/// What a new automation's file starts as.
+pub fn template(name: &str) -> String {
+    format!(
+        r#"# trex automation: {name}
+# Save and quit to schedule it. Quit with no change to make nothing.
 
-/// Saves an automation of this machine.
-pub fn save_local(name: &str, automation: &Automation) -> Result<()> {
-    let file = local_file(name)?;
-    std::fs::create_dir_all(local_dir()?)?;
-    std::fs::write(&file, toml::to_string(automation)?).with_context(|| format!("cannot write {}", file.display()))
-}
+# When it runs: "every 30m", "every 2h", "hourly", "hourly :15",
+# "daily 09:00", "weekdays 09:00", or days and a time: "mon,thu 14:30".
+schedule = "weekdays 09:00"
 
-pub fn delete_local(name: &str) -> Result<()> {
-    let file = local_file(name)?;
-    std::fs::remove_file(&file).with_context(|| format!("cannot remove {}", file.display()))?;
-    set_paused(name, false)
+# What the agent is told at each run.
+prompt = """
+
+"""
+
+# The project: a name from project_dirs, or a path in its repo.
+# Left out: no project, and each run works in a scratch folder.
+# project = "api"
+
+# true: every run goes to one thread. Left out: a new thread each run.
+# continue = true
+
+# Left out: your defaults.
+# model = "claude/claude-opus-5-5"
+# workspace = "worktree"
+# base = "main"
+
+# The machine that runs it. With no host, every machine that has this file
+# runs it.
+host = "{host}"
+"#,
+        host = host_name()
+    )
 }
 
 fn pause_file(name: &str) -> Result<PathBuf> {

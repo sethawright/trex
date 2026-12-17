@@ -144,14 +144,13 @@ decided, what is built, and what is left.
       from the config.
 - [x] A new thread with no name and no prompt is called `untitled`, and its
       agent waits. An empty box in Rex starts one.
-- [x] Automations: `[automations.NAME]` in the config with a schedule, a
-      prompt, and optional project, host, workspace, base, and model.
-      `trex install` gives each a launchd job. `trex automation` lists,
-      runs, pauses, and resumes. A run settles itself when its agent
-      finishes with nothing asked, checked live with Pi; one whose agent
-      asks goes to Attn, checked live with Claude Code.
-- [x] Automations made on a machine: `trex automation new` and `delete`,
-      kept in the state folder. `ctrl+f` `r` is a menu for all of it.
+- [x] Automations: one file each, `automations/NAME.toml` beside the
+      config file, with a schedule, a prompt, and optional project, host,
+      continue, workspace, base, and model. `trex automation new` makes the
+      file from a template and opens the editor, `edit` opens it, and
+      `delete` removes it. Quitting the editor checks the file and gives it
+      a launchd job. `ctrl+f` `r` is a menu for all of it. A run settles
+      itself when its agent finishes with nothing asked.
 - [x] `continue`: every run goes to one thread
 - [x] The agent's last message is kept on the thread, read from the
       agent's saved conversation, and shown in the thread pickers
@@ -204,11 +203,9 @@ decided, what is built, and what is left.
 
 ### Automations
 
-- [ ] Try the automations menu in the app: it is tested with a stand-in for
-      the palette
-- [ ] Edit an automation from the menu. Today: delete it and make it again,
-      or edit its file in the state folder.
-- [ ] Choose the model in the "new automation" menu
+- [ ] Try each item of the automations menu in the app. "New" is seen to
+      open the template in the editor; the rest is tested with a stand-in
+      for the palette.
 - [ ] A continued run types its prompt as one line into an open agent
 
 ### Browser access

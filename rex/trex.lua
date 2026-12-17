@@ -576,110 +576,68 @@ function T.pick(ctx, only)
 end
 
 -- Settles the thread of the focused session.
--- The schedules the "new automation" menu offers. Any other is typed.
-local SCHEDULES = {
-  { id = "weekdays 09:00", title = "Weekdays at 09:00" },
-  { id = "daily 09:00", title = "Every day at 09:00" },
-  { id = "hourly", title = "Every hour" },
-  { id = "every 30m", title = "Every 30 minutes" },
-  { id = "mon 09:00", title = "Mondays at 09:00" },
-}
-
--- Asks for a new automation's parts and makes it on `host`.
-local function new_automation(ctx, host)
-  local name = rex.ui.input{
-    title = "New automation: name",
-    placeholder = "lowercase letters, digits, and dashes, such as pr-triage",
-    confirm = "Next",
-  }
-  if name == nil then
-    return
-  end
-  name = (name:gsub("^%s+", ""):gsub("%s+$", ""):lower():gsub("[%s_]+", "-"))
-  if name == "" then
-    return
-  end
-  local project, path = pick_project(ctx, host)
-  if project == nil then
-    return
-  end
-  local schedule = rex.ui.pick{
-    title = "New automation: schedule",
-    placeholder = "Or type one: every 2h, hourly :15, daily 17:30, mon,thu 14:30",
-    items = SCHEDULES,
-    allow_other = true,
-  }
-  if schedule == nil then
-    return
-  end
-  local thread = rex.ui.pick{
-    title = "New automation: each run",
-    items = {
-      { id = "new", title = "A new thread each run", subtitle = "named after the automation and the day" },
-      { id = "continue", title = "One thread for every run", subtitle = "each run sends the prompt to the same conversation" },
+-- Opens a tab in the focused session that runs trex on an automation's
+-- file: `new` makes the file from a template first, and both open it in
+-- your editor. The tab closes when you quit the editor, and trex schedules
+-- the automation then. The tab's command runs through your login shell.
+local function edit_automation(what, name)
+  local made, err = rex.session.new_window{
+    window_label = "automation",
+    layout = rex.layout.block{
+      flavor = SHELL,
+      options = { command = { "trex", "automation", what, name } },
     },
   }
-  if thread == nil then
-    return
+  if made == nil then
+    error(err, 0)
   end
-  local prompt = rex.ui.input{
-    title = "New automation: prompt",
-    placeholder = "What the agent is told at each run",
-    confirm = "Create",
-  }
-  if prompt == nil or prompt:gsub("%s", "") == "" then
-    return
-  end
-  local argv = { "automation", "new", name, "--schedule", schedule, "--prompt", prompt }
-  if path then
-    argv[#argv + 1] = "--project"
-    argv[#argv + 1] = path
-  end
-  if thread == "continue" then
-    argv[#argv + 1] = "--continue"
-  end
-  trex(ctx, host, argv, 30)
 end
 
--- The automations menu: make one, or pick one to run now, enable, disable,
--- or delete. It is about the machine of the focused session.
+-- The automations menu: make one, or pick one to run now, edit, enable,
+-- disable, or delete. It is about the machine of the focused session.
 function T.automations(ctx)
   local host = hosts(ctx)[1]
-  local items, known = {
-    { id = "+new", title = "New automation…", subtitle = "on " .. host.name, icon = "plus" },
+  local items, state = {
+    { id = "+new", title = "New automation…", subtitle = "a file from a template, in your editor", icon = "plus" },
   }, {}
   for _, line in ipairs(trex(ctx, host, { "automation", "list" })) do
     local f = fields(line)
-    known[f[1]] = { state = f[4], from = f[6] }
-    items[#items + 1] = {
-      id = f[1],
-      title = f[1],
-      subtitle = f[2] .. " · " .. f[3] .. " · last run: " .. f[5],
-      detail = f[4],
-      icon = "clock",
-    }
+    state[f[1]] = f[4]
+    local subtitle = f[2] ~= "" and (f[2] .. " · " .. f[3] .. " · last run: " .. f[5]) or f[6]
+    items[#items + 1] = { id = f[1], title = f[1], subtitle = subtitle, detail = f[4], icon = "clock" }
   end
   local name = rex.ui.pick{ title = "Automations", placeholder = "Filter automations", items = items }
   if name == nil then
     return
   end
   if name == "+new" then
-    return new_automation(ctx, host)
+    name = rex.ui.input{
+      title = "New automation: name",
+      placeholder = "lowercase letters, digits, and dashes, such as pr-triage",
+      confirm = "Create",
+    }
+    name = name and (name:gsub("^%s+", ""):gsub("%s+$", ""):lower():gsub("[%s_]+", "-"))
+    if name == nil or name == "" then
+      return
+    end
+    return edit_automation("new", name)
   end
-  local actions = { { id = "run", title = "Run now", subtitle = "Start a run and go to its thread" } }
-  if known[name].state == "disabled" then
+  local actions = {
+    { id = "run", title = "Run now", subtitle = "Start a run and go to its thread" },
+    { id = "edit", title = "Edit", subtitle = "Open its file in your editor" },
+  }
+  if state[name] == "disabled" then
     actions[#actions + 1] = { id = "enable", title = "Enable", subtitle = "Run on schedule again" }
   else
     actions[#actions + 1] = { id = "disable", title = "Disable", subtitle = "Skip the scheduled runs on " .. host.name }
   end
-  if known[name].from == "config" then
-    actions[#actions + 1] = { id = "config", title = "Defined in the config file", subtitle = "Delete it there, then run trex install" }
-  else
-    actions[#actions + 1] = { id = "delete", title = "Delete", subtitle = "Its threads stay" }
-  end
+  actions[#actions + 1] = { id = "delete", title = "Delete", subtitle = "Removes its file. Its threads stay" }
   local what = rex.ui.pick{ title = "Automation: " .. name, items = actions }
-  if what == nil or what == "config" then
+  if what == nil then
     return
+  end
+  if what == "edit" then
+    return edit_automation("edit", name)
   end
   if what == "delete" then
     local sure = rex.ui.pick{

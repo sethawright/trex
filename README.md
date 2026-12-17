@@ -116,7 +116,7 @@ author uses, with `ctrl+f` as the prefix:
 | `s` | `trex_threads_settled` | Go to a settled thread, which reopens it. |
 | `d` | `trex_settle` | Settle the thread of the session you are in. |
 | `x` | `trex_delete` | Delete a settled thread: its worktree, branch, and record. Asks again when work would be lost. |
-| `r` | `trex_automations` | Automations: make one, or pick one to run now, enable, disable, or delete. |
+| `r` | `trex_automations` | Automations: make one, or pick one to run now, edit, enable, disable, or delete. |
 
 Every action is also in Rex's command palette under "Thread:", so you can
 try one before you bind it.
@@ -182,22 +182,39 @@ key_command = ["op", "read", "op://Private/Linear API key/credential"]
 
 ### Automations
 
-An automation starts a thread by itself on a schedule. Make one from Rex
-with `ctrl+f` `r`, or from a shell:
+An automation starts a thread by itself on a schedule. Each one is a file,
+`automations/NAME.toml` in the folder of the config file:
 
-```sh
-trex automation new triage --schedule "weekdays 09:00" --project api \
-  --prompt "Look over the open pull requests and say what needs me."
-trex automation list             # name, schedule, project, state, last run
-trex automation run triage       # start a run now
-trex automation disable triage   # skip the scheduled runs
-trex automation enable triage
-trex automation delete triage    # its threads stay
+```toml
+schedule = "weekdays 09:00"
+prompt = """
+Look over the open pull requests and say what needs me.
+"""
+project = "api"        # left out: no project, and a scratch folder
+continue = true        # left out: a new thread each run
+model = "claude/claude-opus-5-5"   # model, workspace, and base: left out,
+                                   # each comes from your defaults
+host = "studio"        # left out: every machine with this file runs it
 ```
 
-Leave out `--project` for an automation with no project: its runs work in
-a scratch folder. `--model`, `--workspace`, and `--base` are as for
-`trex new`, and each one left out comes from your defaults.
+`ctrl+f` `r` in Rex is a menu of them, and these are its commands:
+
+```sh
+trex automation new triage       # make the file from a template, and open it
+trex automation edit triage      # open the file
+trex automation delete triage    # remove the file; its threads stay
+trex automation list             # name, schedule, project, state, last run, file
+trex automation run triage       # start a run now
+trex automation disable triage   # skip the scheduled runs on this machine
+trex automation enable triage
+```
+
+`new` and `edit` open the file in `$EDITOR`. When you quit the editor, trex
+checks the file and gives the automation its schedule, as a launchd job. A
+file with a mistake is opened again. A new file that you quit with no change
+is removed. The template names this machine as `host`, so that a config
+folder shared between machines does not run it on each one. If you change a
+file some other way, run `trex install`.
 
 A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
 `daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.
@@ -206,30 +223,15 @@ wakes.
 
 A run is a normal thread with an interactive agent in a Rex session, named
 after the automation and the day, such as `api/triage-1217`. With
-`--continue`, every run goes to one thread instead: the prompt is sent to
-the same conversation, which is opened again if it was settled. A run is
-skipped while that thread's agent is at work or waits for your answer.
+`continue`, every run goes to one thread instead: the prompt is sent to the
+same conversation, which is opened again if it was settled. A run is skipped
+while that thread's agent is at work or waits for your answer.
 
 When the agent finishes and asked you nothing, the run settles itself. The
 settled list shows what the agent said last, and opening the thread shows
 the rest. When the agent asks a question or stops in an error, or you write
 to it during the run, the thread goes to Attn and stays open, and it is
 yours from then on.
-
-An automation made this way belongs to the machine it was made on. To share
-one between machines, put it in the config file instead, and run
-`trex install` on each machine after you change it:
-
-```toml
-[automations.triage]
-schedule = "weekdays 09:00"
-prompt = "Look over the open pull requests and say what needs me."
-project = "api"        # left out: no project
-continue = true        # left out: a new thread each run
-host = "studio"        # left out: every machine with this config runs it
-```
-
-`trex status` prints the machine's name for `host`.
 
 ### Linear and pull requests
 
