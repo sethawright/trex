@@ -49,8 +49,7 @@ plain terminal that you can type in.
 A thread record is one small JSON file in `~/.local/state/trex`. There is no
 server and no database.
 
-**Status: early.** trex starts Claude Code only; Codex and Pi are next. The
-Rex keys and pickers that drive it are not in this repo yet. See
+**Status: early.** trex starts Claude Code only; Codex and Pi are next. See
 [TODO.md](TODO.md) for what is decided, what is built, and what is left.
 
 ## Install
@@ -84,6 +83,95 @@ trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
 trex status
 ```
+
+## Keys in Rex
+
+The commands above are all you need, but trex is meant to be driven from Rex
+itself. `rex/trex.lua` adds a set of actions to Rex: pickers for the project,
+the issue, and the thread, and a jump to the thread's session.
+
+Load it from your `~/.config/rex/init.lua`, then run `rex config reload`:
+
+```lua
+local trex = dofile(os.getenv("HOME") .. "/code/trex/rex/trex.lua")
+trex.setup{ prefix = "ctrl+f" }
+```
+
+With `prefix`, `setup` binds the suggested keys below behind that key: press
+the prefix, let go, then press the key. Pick a prefix that nothing else in
+your Rex config starts with a different meaning for. These are the keys the
+author uses, with `ctrl+f` as the prefix:
+
+| Key | Action | What it does |
+| --- | --- | --- |
+| `n` | `trex_new` | New thread: pick a project, then type a name or a first message. |
+| `o` | `trex_new_options` | New thread, asking for the machine, workspace, base branch, and model too. |
+| `i` | `trex_new_issue` | New thread from one of your open Linear issues. |
+| `t` | `trex_threads` | Go to a thread: every thread, the ones that need you first. |
+| `a` | `trex_threads_attn` | Go to a thread that needs you. |
+| `w` | `trex_threads_working` | Go to a working thread. |
+| `s` | `trex_threads_settled` | Go to a settled thread, which reopens it. |
+| `d` | `trex_settle` | Settle the thread of the session you are in. |
+| `g` | `trex_panel_git` | The `git` panel: lazygit. |
+| `e` | `trex_panel_files` | The `files` panel: your `$EDITOR`. |
+| `enter` | `trex_panel_shell` | The `shell` panel. |
+
+Every action is also in Rex's command palette under "Thread:", so you can
+try one before you bind it.
+
+### Your own keys
+
+Leave `prefix` out and `setup` binds nothing. Bind the actions you want with
+`rex.bind`, where `>` parts the keys of a sequence:
+
+```lua
+local trex = dofile(os.getenv("HOME") .. "/code/trex/rex/trex.lua")
+trex.setup{}
+
+rex.bind("alt+n", "trex_new")              -- one key
+rex.bind("ctrl+a>t", "trex_threads")       -- a sequence
+rex.bind("ctrl+a>shift+d", "trex_settle")
+```
+
+To use the suggested keys with a few changes, pass `prefix` and then bind or
+unbind on top:
+
+```lua
+trex.setup{ prefix = "ctrl+f" }
+rex.unbind("ctrl+f>d")
+rex.bind("ctrl+f>x", "trex_settle")
+```
+
+After a change, `rex config reload` applies it and `rex keymap` shows what is
+bound. A sequence that starts with a key that is also bound alone does not
+work, and Rex reports it as a problem in the config.
+
+### Panels
+
+A panel is a tab that a session gains when you ask for it. The key goes to
+the tab with that label, and makes it first when it is missing, in the folder
+the session's first tab works in. Panels work in every Rex session, thread
+or not.
+
+`panels` replaces a panel's command, or adds a panel. Each new panel gets an
+action named `trex_panel_<label>`:
+
+```lua
+trex.setup{
+  prefix = "ctrl+f",
+  panels = {
+    files = { command = { "fish", "-c", "nvim; exec fish" } },
+    logs = { command = { "tail", "-f", "log/development.log" } },
+  },
+}
+rex.bind("ctrl+f>l", "trex_panel_logs")
+```
+
+### Other machines
+
+When the Rex app is connected to other machines, the thread pickers list the
+threads of all of them, and "New with options" asks which machine the thread
+goes on. Each machine needs trex installed, with its own config.
 
 ## Configure
 

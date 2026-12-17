@@ -130,14 +130,15 @@ decided, what is built, and what is left.
 - [x] `trex list` and the thread picker show the issue and the pull request
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
       `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles
+- [x] The Rex actions are in this repo, as `rex/trex.lua`, and stand alone:
+      `setup{ prefix, panels }` defines them and binds the suggested keys.
+      The README documents the keys and how to bind your own.
 
 ## To do
 
 ### Repo
 
 - [ ] README: a demo recording, as rex-fingers has
-- [ ] Move the Rex actions (`rex/threads.lua`) from the dotfiles into this
-      repo, so that other people can use the keys and pickers
 
 ### Watcher and states
 
