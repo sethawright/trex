@@ -93,7 +93,7 @@ decided, what is built, and what is left.
       `setup_dotfiles.sh`
 - [x] `trex install`: a launchd job (`dev.trex.watch`) that keeps the
       watcher running; `trex uninstall` removes it; `trex status` reports it
-- [x] First commit and a public GitHub repo (`sethawright/t-rex`)
+- [x] First commit and a public GitHub repo (`sethawright/trex`)
 - [x] README with the icon: a tyrannosaurus eating other dinosaurs, on a
       tile in Rex's colours
 - [x] `trex projects`, `trex options`, `trex list --porcelain`, and

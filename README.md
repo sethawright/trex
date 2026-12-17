@@ -57,7 +57,7 @@ server and no database.
 trex needs macOS, Rex, git, and Rust.
 
 ```sh
-git clone https://github.com/sethawright/t-rex ~/code/trex
+git clone https://github.com/sethawright/trex ~/code/trex
 cd ~/code/trex
 cargo build --release
 ln -s "$PWD/target/release/trex" ~/.local/bin/trex
