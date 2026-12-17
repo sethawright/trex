@@ -407,16 +407,13 @@ function T.new(ctx, ask_all)
   end
   local text = rex.ui.input{
     title = "New thread" .. (name ~= "" and (" in " .. name) or ""),
-    placeholder = "a-name, or what you want done",
+    placeholder = "a-name, or what you want done; empty for an untitled thread",
     confirm = "Start thread",
   }
   if text == nil then
     return
   end
   text = (text:gsub("^%s+", ""):gsub("%s+$", ""))
-  if text == "" then
-    return
-  end
 
   local argv = { "new" }
   if path then
@@ -429,8 +426,11 @@ function T.new(ctx, ask_all)
     argv[#argv + 1] = flag
   end
   -- One word is the thread's name. More is the agent's first message, and
-  -- trex names the thread from it.
-  if text:find("%s") then
+  -- trex names the thread from it. Nothing is an untitled thread, whose
+  -- agent waits.
+  if text == "" then
+    -- trex is told nothing.
+  elseif text:find("%s") then
     argv[#argv + 1] = "--"
     argv[#argv + 1] = text
   else

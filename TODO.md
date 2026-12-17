@@ -152,6 +152,8 @@ decided, what is built, and what is left.
 - [x] The model menu lists the models that Codex and Pi report, after the
       config's own `models`. Claude Code has no list, so its models come
       from the config.
+- [x] A new thread with no name and no prompt is called `untitled`, and its
+      agent waits. An empty box in Rex starts one.
 
 ## To do
 
@@ -222,6 +224,9 @@ decided, what is built, and what is left.
       automation turns it on.
 
 ## Open questions
+
+- Rename an untitled thread once it has a first message, as T3 does. The
+  slug names the branch and the folder, so only the title can change.
 
 - Notifications as Rex's own in-app notice, like "Config reloaded". Rex
   1.0.1 has no call that shows one: its API, its client actions, and the app

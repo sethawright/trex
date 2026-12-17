@@ -33,7 +33,8 @@ struct Cli {
 enum Cmd {
     /// Start a thread: a worktree, a Rex session, and an agent
     New {
-        /// The agent's first message. With no --name, the thread is named from it
+        /// The agent's first message. With no --name, the thread is named from
+        /// it. With neither, the thread is called untitled and the agent waits
         prompt: Vec<String>,
         /// Name the thread yourself; it becomes the branch and folder name
         #[arg(short, long)]
@@ -254,7 +255,8 @@ fn new(
             (name::slugify(last), issue.title.clone())
         }
         (None, None, Some(prompt)) => name::from_prompt(prompt),
-        (None, None, None) => bail!("give a prompt, --name, or --issue"),
+        // Nothing to name it from yet. The agent waits for you.
+        (None, None, None) => ("untitled".to_string(), "Untitled".to_string()),
     };
     if slug.is_empty() {
         bail!("cannot make a name from that; pass --name with letters or digits");
