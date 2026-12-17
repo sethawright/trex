@@ -104,7 +104,7 @@ decided, what is built, and what is left.
       jump to the thread's session works. From a laptop against another
       machine they were run with stubbed prompts only.
 - [x] Keys behind the `ctrl+f` prefix: `n` new, `o` new with options,
-      `t` go to a thread, `s` settle, `g` git, `e` files, `enter` shell
+      `t` go to a thread, `d` settle, `g` git, `e` files, `enter` shell
 - [x] Go to: a picker of every thread on every machine, attn first. A settled
       thread is reopened.
 - [x] Panels `shell`, `files` (Neovim), and `git` (lazygit): go to the tab, or
@@ -129,7 +129,7 @@ decided, what is built, and what is left.
       stand-in `gh`.
 - [x] `trex list` and the thread picker show the issue and the pull request
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
-      `a`, `w`, `d` (done) for a picker of each
+      `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles
 
 ## To do
 
