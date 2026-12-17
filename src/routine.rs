@@ -201,8 +201,21 @@ pub fn template(name: &str) -> String {
         r#"# trex routine: {name}
 # Save and quit to schedule it. Quit with no change to make nothing.
 
-# When it runs: "every 30m", "every 2h", "hourly", "hourly :15",
-# "daily 09:00", "weekdays 09:00", or days and a time: "mon,thu 14:30".
+# When it runs. Only these forms work:
+#
+#   "every 30m"        every 30 minutes, counted from when you save this
+#   "every 2h"         every 2 hours, counted the same way
+#   "hourly"           at the start of each hour
+#   "hourly :15"       at 15 minutes past each hour
+#   "daily 09:00"      each day at 09:00
+#   "weekdays 09:00"   Monday to Friday at 09:00
+#   "mon,thu 14:30"    on those days at 14:30
+#
+# Days are mon tue wed thu fri sat sun, with commas and no spaces.
+# Times are on the 24-hour clock, in this machine's time: 17:30, not 5:30pm.
+# One time for each routine. Not accepted: cron lines, "mon-fri", "9am",
+# two times such as "09:00,17:00", days of the month, plain words.
+# A run that was due while the machine slept starts when it wakes.
 schedule = "weekdays 09:00"
 
 # What the agent is told at each run.
