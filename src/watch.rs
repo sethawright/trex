@@ -137,7 +137,7 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
     if same {
         return Ok(());
     }
-    // An automation's run: is it still nobody's business but the agent's?
+    // A routine's run: is it still nobody's business but the agent's?
     let reported = status.as_ref().map(|s| s.state.clone());
     let had_reported = thread.agent_status.is_some();
     thread.state = state;

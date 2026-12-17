@@ -2,7 +2,7 @@
 //! agent conversation, and a state: attn, working, or settled.
 
 mod agent;
-mod automation;
+mod routine;
 mod config;
 mod git;
 mod install;
@@ -118,15 +118,14 @@ enum Cmd {
         thread: Option<String>,
     },
     /// Threads that start themselves on a schedule: one file each, in the
-    /// automations folder beside the config file
-    #[command(visible_alias = "auto")]
-    Automation {
+    /// routines folder beside the config file
+    Routine {
         #[command(subcommand)]
-        command: AutoCmd,
+        command: RoutineCmd,
     },
     /// Set this machine up: keep the watcher running in the background, and
-    /// give each automation its schedule. Run it again after you change an
-    /// automation
+    /// give each routine its schedule. Run it again after you change an
+    /// routine
     Install,
     /// Stop the watcher and remove its background job; threads and config stay
     Uninstall,
@@ -140,25 +139,25 @@ enum Cmd {
 }
 
 #[derive(Subcommand)]
-enum AutoCmd {
-    /// List the automations: name, schedule, project, whether it is on,
+enum RoutineCmd {
+    /// List the routines: name, schedule, project, whether it is on,
     /// last run, file, with tabs between
     List,
-    /// Make an automation's file from a template and open it in your
+    /// Make a routine's file from a template and open it in your
     /// editor. It is scheduled when you save and quit
     New {
         /// Lowercase letters, digits, and dashes
         name: String,
     },
-    /// Open an automation's file in your editor, and schedule it again when
+    /// Open a routine's file in your editor, and schedule it again when
     /// you quit
     Edit { name: String },
-    /// Delete an automation's file and its schedule. Its threads stay
+    /// Delete a routine's file and its schedule. Its threads stay
     Delete { name: String },
     /// Start a run now
     Run {
         name: String,
-        /// As the schedule runs it: nothing happens while the automation is disabled
+        /// As the schedule runs it: nothing happens while the routine is disabled
         #[arg(long, hide = true)]
         scheduled: bool,
     },
@@ -184,14 +183,14 @@ fn run(cli: Cli) -> Result<()> {
             let project = if no_project { Project::None } else { Project::Named(project) };
             new(prompt, name, project, Settings { workspace, base, model }, issue)
         }
-        Cmd::Automation { command } => match command {
-            AutoCmd::List => automations(),
-            AutoCmd::Run { name, scheduled } => automation_run(&name, scheduled),
-            AutoCmd::Disable { name } => automation_pause(&name, true),
-            AutoCmd::Enable { name } => automation_pause(&name, false),
-            AutoCmd::Delete { name } => automation_delete(&name),
-            AutoCmd::New { name } => automation_new(&name),
-            AutoCmd::Edit { name } => automation_edit(&name, None),
+        Cmd::Routine { command } => match command {
+            RoutineCmd::List => routines(),
+            RoutineCmd::Run { name, scheduled } => routine_run(&name, scheduled),
+            RoutineCmd::Disable { name } => routine_pause(&name, true),
+            RoutineCmd::Enable { name } => routine_pause(&name, false),
+            RoutineCmd::Delete { name } => routine_delete(&name),
+            RoutineCmd::New { name } => routine_new(&name),
+            RoutineCmd::Edit { name } => routine_edit(&name, None),
         },
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
@@ -243,76 +242,76 @@ fn new(
     Ok(())
 }
 
-fn automations() -> Result<()> {
-    let jobs = install::automation_jobs()?;
+fn routines() -> Result<()> {
+    let jobs = install::routine_jobs()?;
     let threads = store::all()?;
-    for (name, automation) in automation::all()? {
-        let file = automation::file(&name)?;
-        let last = threads.iter().filter(|t| t.automation.as_deref() == Some(name.as_str())).map(|t| t.created_at.as_str()).max();
+    for (name, routine) in routine::all()? {
+        let file = routine::file(&name)?;
+        let last = threads.iter().filter(|t| t.routine.as_deref() == Some(name.as_str())).map(|t| t.created_at.as_str()).max();
         let last = last.unwrap_or("never");
-        let automation = match automation.and_then(|a| automation::parse_schedule(&a.schedule).map(|_| a)) {
-            Ok(automation) => automation,
+        let routine = match routine.and_then(|a| routine::parse_schedule(&a.schedule).map(|_| a)) {
+            Ok(routine) => routine,
             Err(_) => {
                 println!("{name}\t\t\tbroken: edit it\t{last}\t{}", file.display());
                 continue;
             }
         };
-        let on = if !automation.runs_here() {
-            format!("on {}", automation.host.as_deref().unwrap_or_default())
+        let on = if !routine.runs_here() {
+            format!("on {}", routine.host.as_deref().unwrap_or_default())
         } else if !jobs.contains(&name) {
             "not scheduled: run trex install".to_string()
-        } else if automation::is_paused(&name)? {
+        } else if routine::is_paused(&name)? {
             "disabled".to_string()
         } else {
             "enabled".to_string()
         };
-        let project = automation.project.as_deref().unwrap_or(config::SCRATCH);
-        println!("{name}\t{}\t{project}\t{on}\t{last}\t{}", automation.schedule, file.display());
+        let project = routine.project.as_deref().unwrap_or(config::SCRATCH);
+        println!("{name}\t{}\t{project}\t{on}\t{last}\t{}", routine.schedule, file.display());
     }
     Ok(())
 }
 
-/// Reads an automation's file and checks all that a run would need.
-fn automation_check(name: &str) -> Result<automation::Automation> {
-    let automation = automation::read(name)?;
-    automation::parse_schedule(&automation.schedule)?;
-    if automation.prompt.is_empty() {
+/// Reads a routine's file and checks all that a run would need.
+fn routine_check(name: &str) -> Result<routine::Routine> {
+    let routine = routine::read(name)?;
+    routine::parse_schedule(&routine.schedule)?;
+    if routine.prompt.is_empty() {
         bail!("the prompt is empty");
     }
     let config = Config::load()?;
-    let project = match &automation.project {
+    let project = match &routine.project {
         Some(project) => {
             let repo = find_repo(&config, Some(project.clone()))?;
             repo.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string()
         }
         None => config::SCRATCH.to_string(),
     };
-    config.resolve(&project, automation.settings.clone())?;
-    Ok(automation)
+    config.resolve(&project, routine.settings.clone())?;
+    Ok(routine)
 }
 
-/// Makes an automation's file from the template, then opens it.
-fn automation_new(name: &str) -> Result<()> {
-    automation::check_name(name)?;
-    let file = automation::file(name)?;
+/// Makes a routine's file from the template, then opens it.
+fn routine_new(name: &str) -> Result<()> {
+    routine::check_name(name)?;
+    let file = routine::file(name)?;
     if file.exists() {
-        bail!("there is already an automation called {name:?}; to change it: trex automation edit {name}");
+        bail!("there is already a routine called {name:?}; to change it: trex routine edit {name}");
     }
-    let template = automation::template(name);
-    std::fs::create_dir_all(automation::dir()?)?;
+    let template = routine::template(name);
+    std::fs::create_dir_all(routine::dir()?)?;
     std::fs::write(&file, &template).with_context(|| format!("cannot write {}", file.display()))?;
-    automation_edit(name, Some(&template))
+    routine_edit(name, Some(&template))
 }
 
-/// Opens the automation's file in the editor until it is right, then
+/// Opens the routine's file in the editor until it is right, then
 /// brings its schedule in step with it. `template` is what a new file
 /// started as: left unchanged, the file is removed again.
-fn automation_edit(name: &str, template: Option<&str>) -> Result<()> {
+fn routine_edit(name: &str, template: Option<&str>) -> Result<()> {
     use std::io::IsTerminal;
-    automation::check_name(name)?;
-    let file = automation::file(name)?;
+    routine::check_name(name)?;
+    let file = routine::file(name)?;
     if !file.exists() {
-        bail!("there is no automation called {name:?}; to make it: trex automation new {name}");
+        bail!("there is no routine called {name:?}; to make it: trex routine new {name}");
     }
     // With no terminal there is no editor: the file is yours to fill in.
     if !std::io::stdin().is_terminal() {
@@ -334,12 +333,12 @@ fn automation_edit(name: &str, template: Option<&str>) -> Result<()> {
             println!("{name}: not changed, so nothing was made");
             return Ok(());
         }
-        match automation_check(name) {
-            Ok(automation) => {
-                if install::sync_automation(name, &automation)? {
-                    println!("{name}: scheduled, {}", automation.schedule);
+        match routine_check(name) {
+            Ok(routine) => {
+                if install::sync_routine(name, &routine)? {
+                    println!("{name}: scheduled, {}", routine.schedule);
                 } else {
-                    println!("{name}: saved; it runs on {}", automation.host.as_deref().unwrap_or_default());
+                    println!("{name}: saved; it runs on {}", routine.host.as_deref().unwrap_or_default());
                 }
                 return Ok(());
             }
@@ -348,53 +347,53 @@ fn automation_edit(name: &str, template: Option<&str>) -> Result<()> {
                 eprint!("Press Enter to edit it again, or ctrl+c to leave the file as it is. ");
                 let mut line = String::new();
                 if std::io::stdin().read_line(&mut line)? == 0 {
-                    bail!("the automation is not scheduled until its file is right");
+                    bail!("the routine is not scheduled until its file is right");
                 }
             }
         }
     }
 }
 
-fn automation_delete(name: &str) -> Result<()> {
-    automation::check_name(name)?;
-    let file = automation::file(name)?;
+fn routine_delete(name: &str) -> Result<()> {
+    routine::check_name(name)?;
+    let file = routine::file(name)?;
     if !file.exists() {
-        bail!("there is no automation called {name:?}");
+        bail!("there is no routine called {name:?}");
     }
-    install::remove_automation(name)?;
+    install::remove_routine(name)?;
     std::fs::remove_file(&file).with_context(|| format!("cannot remove {}", file.display()))?;
-    automation::set_paused(name, false)?;
+    routine::set_paused(name, false)?;
     println!("{name}: deleted");
     Ok(())
 }
 
-/// Starts a run of the automation: a thread named after it and the day.
-fn automation_run(name: &str, scheduled: bool) -> Result<()> {
-    automation::check_name(name)?;
-    let automation = automation::read(name)?;
-    if scheduled && (automation::is_paused(name)? || !automation.runs_here()) {
+/// Starts a run of the routine: a thread named after it and the day.
+fn routine_run(name: &str, scheduled: bool) -> Result<()> {
+    routine::check_name(name)?;
+    let routine = routine::read(name)?;
+    if scheduled && (routine::is_paused(name)? || !routine.runs_here()) {
         println!("{}\t{name}\tskipped", store::now());
         return Ok(());
     }
-    let project = match automation.project {
+    let project = match routine.project {
         Some(project) => Project::Named(Some(project)),
         None => Project::None,
     };
-    // One thread for every run: the newest thread of the automation, or a
+    // One thread for every run: the newest thread of the routine, or a
     // new one named after it.
-    let earlier = store::all()?.into_iter().filter(|t| t.automation.as_deref() == Some(name)).max_by(|a, b| a.created_at.cmp(&b.created_at));
-    let thread = match (automation.continues, earlier) {
-        (true, Some(thread)) => match continue_run(thread, &automation.prompt)? {
+    let earlier = store::all()?.into_iter().filter(|t| t.routine.as_deref() == Some(name)).max_by(|a, b| a.created_at.cmp(&b.created_at));
+    let thread = match (routine.continues, earlier) {
+        (true, Some(thread)) => match continue_run(thread, &routine.prompt)? {
             Some(thread) => thread,
             None => {
                 println!("{}\t{name}\tskipped: the agent is busy or waits for you", store::now());
                 return Ok(());
             }
         },
-        (true, None) => create(Some(automation.prompt), Some(name.to_string()), project, automation.settings, None, Some(name))?,
+        (true, None) => create(Some(routine.prompt), Some(name.to_string()), project, routine.settings, None, Some(name))?,
         (false, _) => {
             let slug = format!("{name}-{}", chrono::Local::now().format("%m%d"));
-            create(Some(automation.prompt), Some(slug), project, automation.settings, None, Some(name))?
+            create(Some(routine.prompt), Some(slug), project, routine.settings, None, Some(name))?
         }
     };
     if scheduled {
@@ -445,22 +444,22 @@ fn continue_run(mut thread: Thread, prompt: &str) -> Result<Option<Thread>> {
     Ok(Some(thread))
 }
 
-fn automation_pause(name: &str, paused: bool) -> Result<()> {
-    automation::read(name)?;
-    automation::set_paused(name, paused)?;
+fn routine_pause(name: &str, paused: bool) -> Result<()> {
+    routine::read(name)?;
+    routine::set_paused(name, paused)?;
     println!("{name}: {}", if paused { "disabled" } else { "enabled" });
     Ok(())
 }
 
-/// Makes a thread and opens its session. `automation` names the
-/// automation that a run belongs to.
+/// Makes a thread and opens its session. `routine` names the
+/// routine that a run belongs to.
 fn create(
     prompt: Option<String>,
     name: Option<String>,
     project: Project,
     flags: Settings,
     issue: Option<String>,
-    automation: Option<&str>,
+    routine: Option<&str>,
 ) -> Result<Thread> {
     let config = Config::load()?;
     // Asked for by ID: the thread is named after the issue and starts on it.
@@ -512,8 +511,8 @@ fn create(
     };
     let (slug, title) = match (&name, &issue, &prompt) {
         (Some(name), Some(issue), _) => (name::slugify(name), issue.title.clone()),
-        (Some(name), None, _) => match automation {
-            Some(automation) => (name::slugify(name), format!("{automation}, {}", chrono::Local::now().format("%b %-d"))),
+        (Some(name), None, _) => match routine {
+            Some(routine) => (name::slugify(name), format!("{routine}, {}", chrono::Local::now().format("%b %-d"))),
             None => (name::slugify(name), name.clone()),
         },
         (None, Some(issue), _) => {
@@ -595,9 +594,9 @@ fn create(
         // waits for you.
         state: if prompt.is_some() { State::Working } else { State::Attn },
         prompt,
-        origin: if automation.is_some() { Origin::Automation } else { Origin::Manual },
-        automation: automation.map(str::to_string),
-        unattended: automation.is_some(),
+        origin: if routine.is_some() { Origin::Routine } else { Origin::Manual },
+        routine: routine.map(str::to_string),
+        unattended: routine.is_some(),
         prompts_before: 0,
         next_prompt: None,
         last_message: None,
@@ -774,8 +773,8 @@ fn list(states: &[State], json: bool, porcelain: bool) -> Result<()> {
 fn status() -> Result<()> {
     println!("{}", install::status()?);
     println!("watcher log: {}", install::log_path()?.display());
-    println!("host: {}", automation::host_name());
-    println!("automations log: {}", install::automations_log()?.display());
+    println!("host: {}", routine::host_name());
+    println!("routines log: {}", install::routines_log()?.display());
     println!("config: {}", config::path()?.display());
     println!("threads: {}", store::state_dir()?.join("threads").display());
     let threads = store::all()?;

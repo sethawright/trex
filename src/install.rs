@@ -1,5 +1,5 @@
 //! `trex install`: what a machine needs beyond the binary. That is launchd
-//! jobs: one keeps `trex watch` running, and each automation has one that
+//! jobs: one keeps `trex watch` running, and each routine has one that
 //! runs it on its schedule.
 
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
-use crate::automation::{self, Automation};
+use crate::routine::{self, Routine};
 use crate::store;
 
 const LABEL: &str = "dev.trex.watch";
@@ -68,8 +68,8 @@ fn plist(label: &str, trex: &Path, args: &[&str], when: &str, path_var: &str, lo
 /// The watcher starts at login and is started again when it stops.
 const ALWAYS: &str = "  <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <true/>\n";
 
-/// The start of an automation job's name. The automation's name follows.
-const AUTO: &str = "dev.trex.auto.";
+/// The start of a routine job's name. The routine's name follows.
+const ROUTINE: &str = "dev.trex.routine.";
 
 fn job_file(label: &str) -> Result<PathBuf> {
     Ok(store::home()?.join("Library/LaunchAgents").join(format!("{label}.plist")))
@@ -101,29 +101,29 @@ fn unload(label: &str) -> Result<bool> {
     }
 }
 
-/// The automations that have a job on this machine, by name.
-pub fn automation_jobs() -> Result<Vec<String>> {
+/// The routines that have a job on this machine, by name.
+pub fn routine_jobs() -> Result<Vec<String>> {
     let dir = store::home()?.join("Library/LaunchAgents");
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(Vec::new());
     };
     let mut names: Vec<String> = entries
         .flatten()
-        .filter_map(|e| e.file_name().to_str()?.strip_prefix(AUTO)?.strip_suffix(".plist").map(str::to_string))
+        .filter_map(|e| e.file_name().to_str()?.strip_prefix(ROUTINE)?.strip_suffix(".plist").map(str::to_string))
         .collect();
     names.sort();
     Ok(names)
 }
 
-pub fn automations_log() -> Result<PathBuf> {
-    Ok(store::state_dir()?.join("automations.log"))
+pub fn routines_log() -> Result<PathBuf> {
+    Ok(store::state_dir()?.join("routines.log"))
 }
 
-/// Gives one automation its job. The job gets the watcher's PATH when the
+/// Gives one routine its job. The job gets the watcher's PATH when the
 /// watcher is installed: this may run from Rex, whose PATH is shorter.
-pub fn install_automation(name: &str, automation: &Automation) -> Result<()> {
-    automation::check_name(name)?;
-    let schedule = automation::parse_schedule(&automation.schedule).with_context(|| format!("automation {name}"))?;
+pub fn install_routine(name: &str, routine: &Routine) -> Result<()> {
+    routine::check_name(name)?;
+    let schedule = routine::parse_schedule(&routine.schedule).with_context(|| format!("routine {name}"))?;
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let watcher = std::fs::read_to_string(job_file(LABEL)?).unwrap_or_default();
     let path_var = watcher
@@ -131,49 +131,49 @@ pub fn install_automation(name: &str, automation: &Automation) -> Result<()> {
         .and_then(|(_, rest)| Some(rest.split_once("<string>")?.1.split_once("</string>")?.0))
         .map(|path| path.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
         .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
-    let label = format!("{AUTO}{name}");
-    let args = ["automation", "run", name, "--scheduled"];
-    load(&label, &plist(&label, &trex, &args, &schedule.launchd(), &path_var, &automations_log()?))?;
+    let label = format!("{ROUTINE}{name}");
+    let args = ["routine", "run", name, "--scheduled"];
+    load(&label, &plist(&label, &trex, &args, &schedule.launchd(), &path_var, &routines_log()?))?;
     Ok(())
 }
 
-/// Removes one automation's job.
-pub fn remove_automation(name: &str) -> Result<bool> {
-    unload(&format!("{AUTO}{name}"))
+/// Removes one routine's job.
+pub fn remove_routine(name: &str) -> Result<bool> {
+    unload(&format!("{ROUTINE}{name}"))
 }
 
-/// Brings one automation's job in step with its file: a job when it runs
+/// Brings one routine's job in step with its file: a job when it runs
 /// on this machine, and none when it does not. True when it has a job.
-pub fn sync_automation(name: &str, automation: &Automation) -> Result<bool> {
-    if automation.runs_here() {
-        install_automation(name, automation)?;
+pub fn sync_routine(name: &str, routine: &Routine) -> Result<bool> {
+    if routine.runs_here() {
+        install_routine(name, routine)?;
         return Ok(true);
     }
-    remove_automation(name)?;
+    remove_routine(name)?;
     Ok(false)
 }
 
-/// Gives each automation that runs on this machine a job, and removes the
+/// Gives each routine that runs on this machine a job, and removes the
 /// job of one whose file is gone.
-fn install_automations() -> Result<()> {
+fn install_routines() -> Result<()> {
     let mut wanted = Vec::new();
-    for (name, automation) in automation::all()? {
-        match automation.and_then(|automation| Ok((sync_automation(&name, &automation)?, automation))) {
-            Ok((true, automation)) => {
-                println!("automation installed: {name}, {}", automation.schedule);
+    for (name, routine) in routine::all()? {
+        match routine.and_then(|routine| Ok((sync_routine(&name, &routine)?, routine))) {
+            Ok((true, routine)) => {
+                println!("routine installed: {name}, {}", routine.schedule);
                 wanted.push(name);
             }
             Ok((false, _)) => {}
             Err(err) => {
-                eprintln!("trex: automation {name}: {err:#}");
+                eprintln!("trex: routine {name}: {err:#}");
                 // Its job stays as it was until the file is mended.
                 wanted.push(name);
             }
         }
     }
-    for name in automation_jobs()? {
-        if !wanted.contains(&name) && remove_automation(&name)? {
-            println!("automation removed: {name}");
+    for name in routine_jobs()? {
+        if !wanted.contains(&name) && remove_routine(&name)? {
+            println!("routine removed: {name}");
         }
     }
     Ok(())
@@ -204,14 +204,14 @@ pub fn install() -> Result<()> {
     let file = load(LABEL, &plist(LABEL, &trex, &["watch"], ALWAYS, &path_var, &log))?;
     println!("watcher installed: {}", file.display());
     println!("log: {}", log.display());
-    install_automations()
+    install_routines()
 }
 
 /// Stops the watcher and removes every job. Threads and config stay.
 pub fn uninstall() -> Result<()> {
-    for name in automation_jobs()? {
-        unload(&format!("{AUTO}{name}"))?;
-        println!("automation removed: {name}");
+    for name in routine_jobs()? {
+        unload(&format!("{ROUTINE}{name}"))?;
+        println!("routine removed: {name}");
     }
     if unload(LABEL)? {
         println!("watcher removed: {}", job_file(LABEL)?.display());

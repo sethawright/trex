@@ -35,7 +35,9 @@ impl State {
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
     Manual,
-    Automation,
+    /// Records from before the rename say `automation`.
+    #[serde(alias = "automation")]
+    Routine,
 }
 
 /// What the agent last reported about itself, as Rex recorded it.
@@ -108,10 +110,10 @@ pub struct Thread {
     /// The pull request of the thread's branch, as last looked up.
     #[serde(default)]
     pub pr: Option<PullRequest>,
-    /// The automation that started the thread.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub automation: Option<String>,
-    /// True for an automation's run until its agent asks for you or stops
+    /// The routine that started the thread.
+    #[serde(default, alias = "automation", skip_serializing_if = "Option::is_none")]
+    pub routine: Option<String>,
+    /// True for a routine's run until its agent asks for you or stops
     /// in an error. While true, the run settles when the agent finishes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unattended: bool,

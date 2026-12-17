@@ -576,16 +576,16 @@ function T.pick(ctx, only)
 end
 
 -- Settles the thread of the focused session.
--- Opens a tab in the focused session that runs trex on an automation's
+-- Opens a tab in the focused session that runs trex on a routine's
 -- file: `new` makes the file from a template first, and both open it in
 -- your editor. The tab closes when you quit the editor, and trex schedules
--- the automation then. The tab's command runs through your login shell.
-local function edit_automation(what, name)
+-- the routine then. The tab's command runs through your login shell.
+local function edit_routine(what, name)
   local made, err = rex.session.new_window{
-    window_label = "automation",
+    window_label = "routine",
     layout = rex.layout.block{
       flavor = SHELL,
-      options = { command = { "trex", "automation", what, name } },
+      options = { command = { "trex", "routine", what, name } },
     },
   }
   if made == nil then
@@ -593,26 +593,26 @@ local function edit_automation(what, name)
   end
 end
 
--- The automations menu: make one, or pick one to run now, edit, enable,
+-- The routines menu: make one, or pick one to run now, edit, enable,
 -- disable, or delete. It is about the machine of the focused session.
-function T.automations(ctx)
+function T.routines(ctx)
   local host = hosts(ctx)[1]
   local items, state = {
-    { id = "+new", title = "New automation…", subtitle = "a file from a template, in your editor", icon = "plus" },
+    { id = "+new", title = "New routine…", subtitle = "a file from a template, in your editor", icon = "plus" },
   }, {}
-  for _, line in ipairs(trex(ctx, host, { "automation", "list" })) do
+  for _, line in ipairs(trex(ctx, host, { "routine", "list" })) do
     local f = fields(line)
     state[f[1]] = f[4]
     local subtitle = f[2] ~= "" and (f[2] .. " · " .. f[3] .. " · last run: " .. f[5]) or f[6]
     items[#items + 1] = { id = f[1], title = f[1], subtitle = subtitle, detail = f[4], icon = "clock" }
   end
-  local name = rex.ui.pick{ title = "Automations", placeholder = "Filter automations", items = items }
+  local name = rex.ui.pick{ title = "Routines", placeholder = "Filter routines", items = items }
   if name == nil then
     return
   end
   if name == "+new" then
     name = rex.ui.input{
-      title = "New automation: name",
+      title = "New routine: name",
       placeholder = "lowercase letters, digits, and dashes, such as pr-triage",
       confirm = "Create",
     }
@@ -620,7 +620,7 @@ function T.automations(ctx)
     if name == nil or name == "" then
       return
     end
-    return edit_automation("new", name)
+    return edit_routine("new", name)
   end
   local actions = {
     { id = "run", title = "Run now", subtitle = "Start a run and go to its thread" },
@@ -632,23 +632,23 @@ function T.automations(ctx)
     actions[#actions + 1] = { id = "disable", title = "Disable", subtitle = "Skip the scheduled runs on " .. host.name }
   end
   actions[#actions + 1] = { id = "delete", title = "Delete", subtitle = "Removes its file. Its threads stay" }
-  local what = rex.ui.pick{ title = "Automation: " .. name, items = actions }
+  local what = rex.ui.pick{ title = "Routine: " .. name, items = actions }
   if what == nil then
     return
   end
   if what == "edit" then
-    return edit_automation("edit", name)
+    return edit_routine("edit", name)
   end
   if what == "delete" then
     local sure = rex.ui.pick{
-      title = "Delete the automation " .. name .. "?",
+      title = "Delete the routine " .. name .. "?",
       items = { { id = "no", title = "Keep it" }, { id = "yes", title = "Delete it" } },
     }
     if sure ~= "yes" then
       return
     end
   end
-  local lines = trex(ctx, host, { "automation", what, name }, 60)
+  local lines = trex(ctx, host, { "routine", what, name }, 60)
   if what == "run" then
     show(ctx, host, lines[#lines])
   end
@@ -721,7 +721,7 @@ T.keys = {
   s = "trex_threads_settled",
   d = "trex_settle",
   x = "trex_delete",
-  r = "trex_automations",
+  r = "trex_routines",
 }
 
 -- Defines the actions. `opts` is optional:
@@ -773,10 +773,10 @@ function T.setup(opts)
     end,
   }
   rex.action{
-    name = "trex_automations",
-    title = "Thread: Automations…",
+    name = "trex_routines",
+    title = "Thread: Routines…",
     run = function(ctx)
-      T.automations(ctx)
+      T.routines(ctx)
     end,
   }
   rex.action{

@@ -18,7 +18,7 @@ decided, what is built, and what is left.
 | State | Working, Attn, or Settled. |
 | Settle / Reopen | Settle closes the session and keeps everything else. Reopen rebuilds the session and resumes the conversation. |
 | Link | A thread's Linear issue and its pull request. |
-| Automation | A saved prompt with a schedule. Each firing is a run, and a run makes a thread. |
+| Routine | A saved prompt with a schedule. Each firing is a run, and a run makes a thread. |
 | Host | The machine a thread lives on: its workspace, agent, and record are there. |
 | Local / remote | A local thread is on the machine in front of the user. A remote thread is on another Rex host. |
 
@@ -31,11 +31,11 @@ decided, what is built, and what is left.
   thread store, and its own watcher. Reaching another host is Rex's job: the
   Lua actions run `trex` on the chosen host and merge the lists, as the project
   and worktree pickers already do.
-- **Automations belong to a host** and run there. One on a laptop does not run
+- **Routines belong to a host** and run there. One on a laptop does not run
   while the laptop sleeps, so an always-on machine is the usual place.
 - **States.** Working when the agent reports `working`. Attn when it reports
   `blocked`, `done`, `idle`, or `error`. Settled when the user settles, when an
-  untouched automation run reports `done`, or when the thread's PR is merged or
+  untouched routine run reports `done`, or when the thread's PR is merged or
   closed. A message to a settled thread reopens it.
 - **Status source.** Rex's Program Status Protocol (OSC 7501), read from the
   event stream. No per-agent hooks. Only the `agent` tab drives a thread's
@@ -56,7 +56,7 @@ decided, what is built, and what is left.
 - **Active threads use Rex's own session switcher and sidebar.** trex has its
   own list only for settled threads.
 - **Settings.** Workspace, base branch, and model are each resolved from the
-  first place that sets them: the pick or flag, the automation, the project's
+  first place that sets them: the pick or flag, the routine, the project's
   config section, `[defaults]`, then built-in behaviour.
 - **Language.** Rust, one binary. The watcher is a subcommand, not a Lua
   script. Rex Lua only binds keys and shows pickers.
@@ -144,9 +144,9 @@ decided, what is built, and what is left.
       from the config.
 - [x] A new thread with no name and no prompt is called `untitled`, and its
       agent waits. An empty box in Rex starts one.
-- [x] Automations: one file each, `automations/NAME.toml` beside the
+- [x] Routines: one file each, `routines/NAME.toml` beside the
       config file, with a schedule, a prompt, and optional project, host,
-      continue, workspace, base, and model. `trex automation new` makes the
+      continue, workspace, base, and model. `trex routine new` makes the
       file from a template and opens the editor, `edit` opens it, and
       `delete` removes it. Quitting the editor checks the file and gives it
       a launchd job. `ctrl+f` `r` is a menu for all of it. A run settles
@@ -201,9 +201,9 @@ decided, what is built, and what is left.
       from an issue, and a real pull request, are not.
 - [ ] Bind a project to Linear teams, so that an issue picks its project
 
-### Automations
+### Routines
 
-- [ ] Try each item of the automations menu in the app. "New" is seen to
+- [ ] Try each item of the routines menu in the app. "New" is seen to
       open the template in the editor; the rest is tested with a stand-in
       for the palette.
 - [ ] A continued run types its prompt as one line into an open agent
@@ -215,8 +215,8 @@ decided, what is built, and what is left.
 - [ ] One route that works for Claude Code, Codex, and Pi
 - [ ] A local thread reaches Chrome on the same machine. A remote thread must
       reach Chrome on the laptop from its host.
-- [ ] Decide: do automation runs get browser access? Suggested: off unless an
-      automation turns it on.
+- [ ] Decide: do routine runs get browser access? Suggested: off unless an
+      routine turns it on.
 
 ## Open questions
 
@@ -225,7 +225,7 @@ decided, what is built, and what is left.
 
 - Which tool attaches to the running Chrome profile, and what Chrome needs to
   allow it
-- Whether automation runs get browser access
+- Whether routine runs get browser access
 - Whether a fuller thread picker is wanted, with the Linear title and the
   agent's last message, beside Rex's own switcher
 

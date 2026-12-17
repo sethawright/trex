@@ -116,7 +116,7 @@ author uses, with `ctrl+f` as the prefix:
 | `s` | `trex_threads_settled` | Go to a settled thread, which reopens it. |
 | `d` | `trex_settle` | Settle the thread of the session you are in. |
 | `x` | `trex_delete` | Delete a settled thread: its worktree, branch, and record. Asks again when work would be lost. |
-| `r` | `trex_automations` | Automations: make one, or pick one to run now, edit, enable, disable, or delete. |
+| `r` | `trex_routines` | Routines: make one, or pick one to run now, edit, enable, disable, or delete. |
 
 Every action is also in Rex's command palette under "Thread:", so you can
 try one before you bind it.
@@ -180,10 +180,10 @@ workspace = "checkout"
 key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
 
-### Automations
+### Routines
 
-An automation starts a thread by itself on a schedule. Each one is a file,
-`automations/NAME.toml` in the folder of the config file:
+A routine starts a thread by itself on a schedule. Each one is a file,
+`routines/NAME.toml` in the folder of the config file:
 
 ```toml
 schedule = "weekdays 09:00"
@@ -200,17 +200,17 @@ host = "studio"        # left out: every machine with this file runs it
 `ctrl+f` `r` in Rex is a menu of them, and these are its commands:
 
 ```sh
-trex automation new triage       # make the file from a template, and open it
-trex automation edit triage      # open the file
-trex automation delete triage    # remove the file; its threads stay
-trex automation list             # name, schedule, project, state, last run, file
-trex automation run triage       # start a run now
-trex automation disable triage   # skip the scheduled runs on this machine
-trex automation enable triage
+trex routine new triage       # make the file from a template, and open it
+trex routine edit triage      # open the file
+trex routine delete triage    # remove the file; its threads stay
+trex routine list             # name, schedule, project, state, last run, file
+trex routine run triage       # start a run now
+trex routine disable triage   # skip the scheduled runs on this machine
+trex routine enable triage
 ```
 
 `new` and `edit` open the file in `$EDITOR`. When you quit the editor, trex
-checks the file and gives the automation its schedule, as a launchd job. A
+checks the file and gives the routine its schedule, as a launchd job. A
 file with a mistake is opened again. A new file that you quit with no change
 is removed. The template names this machine as `host`, so that a config
 folder shared between machines does not run it on each one. If you change a
@@ -218,11 +218,11 @@ file some other way, run `trex install`.
 
 A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
 `daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.
-A machine that was asleep at the time runs a timed automation once when it
+A machine that was asleep at the time runs a timed routine once when it
 wakes.
 
 A run is a normal thread with an interactive agent in a Rex session, named
-after the automation and the day, such as `api/triage-1217`. With
+after the routine and the day, such as `api/triage-1217`. With
 `continue`, every run goes to one thread instead: the prompt is sent to the
 same conversation, which is opened again if it was settled. A run is skipped
 while that thread's agent is at work or waits for your answer.

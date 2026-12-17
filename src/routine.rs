@@ -1,6 +1,6 @@
-//! Automations: threads that start themselves on a schedule.
+//! Routines: threads that start themselves on a schedule.
 //!
-//! An automation is a file, `automations/NAME.toml` beside the config file:
+//! A routine is a file, `routines/NAME.toml` beside the config file:
 //!
 //! ```toml
 //! schedule = "weekdays 09:00"
@@ -12,9 +12,9 @@
 //! continue = true                 # left out: each run is a new thread
 //! ```
 //!
-//! `trex automation new NAME` makes the file from a template and opens it
-//! in your editor. Each automation that runs on the machine has a launchd
-//! job, which runs `trex automation run NAME --scheduled` when it is due. A
+//! `trex routine new NAME` makes the file from a template and opens it
+//! in your editor. Each routine that runs on the machine has a launchd
+//! job, which runs `trex routine run NAME --scheduled` when it is due. A
 //! run is a normal thread with an interactive agent. It settles itself when
 //! the agent finishes with no question asked.
 
@@ -30,7 +30,7 @@ use crate::config::{self, Settings};
 use crate::store;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Automation {
+pub struct Routine {
     pub schedule: String,
     pub prompt: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,7 +46,7 @@ pub struct Automation {
     pub settings: Settings,
 }
 
-/// When an automation is due, in the terms launchd has.
+/// When a routine is due, in the terms launchd has.
 #[derive(Debug, PartialEq)]
 pub enum Schedule {
     /// Every so many seconds.
@@ -135,7 +135,7 @@ impl Schedule {
 pub fn check_name(name: &str) -> Result<()> {
     let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     if !ok {
-        bail!("the automation name {name:?} must be lowercase letters, digits, and dashes");
+        bail!("the routine name {name:?} must be lowercase letters, digits, and dashes");
     }
     Ok(())
 }
@@ -151,38 +151,38 @@ pub fn host_name() -> String {
     out.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string()).unwrap_or_default()
 }
 
-impl Automation {
-    /// False when the automation names another machine.
+impl Routine {
+    /// False when the routine names another machine.
     pub fn runs_here(&self) -> bool {
         self.host.as_ref().is_none_or(|host| host.eq_ignore_ascii_case(&host_name()))
     }
 }
 
-/// The folder of the automation files: `automations`, beside the config file.
+/// The folder of the routine files: `routines`, beside the config file.
 pub fn dir() -> Result<PathBuf> {
     let config = config::path()?;
-    Ok(config.parent().context("the config file has no folder")?.join("automations"))
+    Ok(config.parent().context("the config file has no folder")?.join("routines"))
 }
 
 pub fn file(name: &str) -> Result<PathBuf> {
     Ok(dir()?.join(format!("{name}.toml")))
 }
 
-/// Reads one automation's file.
-pub fn read(name: &str) -> Result<Automation> {
+/// Reads one routine's file.
+pub fn read(name: &str) -> Result<Routine> {
     let path = file(name)?;
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => bail!("there is no automation called {name:?}"),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => bail!("there is no routine called {name:?}"),
         Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
     };
-    let mut automation: Automation = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
-    automation.prompt = automation.prompt.trim().to_string();
-    Ok(automation)
+    let mut routine: Routine = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+    routine.prompt = routine.prompt.trim().to_string();
+    Ok(routine)
 }
 
-/// Every automation file by name, each read or the reason it cannot be.
-pub fn all() -> Result<BTreeMap<String, Result<Automation>>> {
+/// Every routine file by name, each read or the reason it cannot be.
+pub fn all() -> Result<BTreeMap<String, Result<Routine>>> {
     let mut found = BTreeMap::new();
     let Ok(entries) = std::fs::read_dir(dir()?) else {
         return Ok(found);
@@ -195,10 +195,10 @@ pub fn all() -> Result<BTreeMap<String, Result<Automation>>> {
     Ok(found)
 }
 
-/// What a new automation's file starts as.
+/// What a new routine's file starts as.
 pub fn template(name: &str) -> String {
     format!(
-        r#"# trex automation: {name}
+        r#"# trex routine: {name}
 # Save and quit to schedule it. Quit with no change to make nothing.
 
 # When it runs: "every 30m", "every 2h", "hourly", "hourly :15",
@@ -231,14 +231,14 @@ host = "{host}"
 }
 
 fn pause_file(name: &str) -> Result<PathBuf> {
-    Ok(store::state_dir()?.join("automations").join(format!("{name}.paused")))
+    Ok(store::state_dir()?.join("routines").join(format!("{name}.paused")))
 }
 
 pub fn is_paused(name: &str) -> Result<bool> {
     Ok(pause_file(name)?.exists())
 }
 
-/// A paused automation keeps its job, and each scheduled run does nothing.
+/// A paused routine keeps its job, and each scheduled run does nothing.
 pub fn set_paused(name: &str, paused: bool) -> Result<()> {
     let file = pause_file(name)?;
     if paused {
