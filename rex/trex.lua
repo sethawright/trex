@@ -1,5 +1,5 @@
--- trex for Rex: the actions that start, list, settle, and reopen threads,
--- and the panels of a session. Load it from init.lua:
+-- trex for Rex: the actions that start, list, settle, and reopen threads.
+-- Load it from init.lua:
 --
 --   local trex = dofile(os.getenv("HOME") .. "/code/trex/rex/trex.lua")
 --   trex.setup{ prefix = "ctrl+f" }
@@ -752,57 +752,6 @@ function T.delete(ctx)
   end
 end
 
--- The tabs a session can gain on demand, by label.
--- A panel's value is the options of its terminal. `command` runs through
--- your login shell. setup{ panels = { ... } } replaces or adds panels.
-local PANELS = {
-  shell = {},
-  files = { command = { "sh", "-c", 'exec "${EDITOR:-vi}"' } },
-  git = { command = { "lazygit" } },
-}
-
--- Goes to the tab labelled `name` in the focused session, and makes it when
--- it is missing. A new tab starts where the session's first tab works: for a
--- thread, its workspace. This works in any session, thread or not.
-function T.panel(ctx, name)
-  local view, err = rex.session.view{}
-  if view == nil then
-    error(err, 0)
-  end
-  for _, window in ipairs(view.windows or {}) do
-    if window.label == name then
-      rex.session.focus_window{ window_id = window.window_id }
-      return
-    end
-  end
-  local options = {}
-  if PANELS[name] == nil then
-    error("trex has no panel named " .. tostring(name), 0)
-  end
-  for key, value in pairs(PANELS[name]) do
-    options[key] = value
-  end
-  local first = view.windows and view.windows[1]
-  -- The folder of the program in the first tab, or of a shell above it.
-  local process = rex.block.call("com.superlogical.terminal", "process", {
-    block_id = first and first.focused_block_id or ctx.block_id,
-  }) or {}
-  local cwd = process.foreground and process.foreground.cwd
-  for _, ancestor in ipairs(process.ancestors or {}) do
-    cwd = cwd or ancestor.cwd
-  end
-  if cwd then
-    options.cwd = cwd
-  end
-  local made, merr = rex.session.new_window{
-    window_label = name,
-    layout = rex.layout.block{ flavor = SHELL, options = options },
-  }
-  if made == nil then
-    error(merr, 0)
-  end
-end
-
 -- The suggested keys, each pressed after the prefix.
 T.keys = {
   n = "trex_new",
@@ -815,19 +764,12 @@ T.keys = {
   d = "trex_settle",
   x = "trex_delete",
   r = "trex_automations",
-  g = "trex_panel_git",
-  e = "trex_panel_files",
-  enter = "trex_panel_shell",
 }
 
 -- Defines the actions. `opts` is optional:
 --   prefix  a key, such as "ctrl+f": bind the suggested keys behind it
---   panels  a table of panels to add or replace, by label
 function T.setup(opts)
   opts = opts or {}
-  for name, panel in pairs(opts.panels or {}) do
-    PANELS[name] = panel
-  end
   rex.action{
     name = "trex_new",
     title = "Thread: New…",
@@ -865,20 +807,6 @@ function T.setup(opts)
       T.pick(ctx, nil)
     end,
   }
-  local panel_names = {}
-  for name in pairs(PANELS) do
-    panel_names[#panel_names + 1] = name
-  end
-  table.sort(panel_names)
-  for _, name in ipairs(panel_names) do
-    rex.action{
-      name = "trex_panel_" .. name,
-      title = "Thread: Panel " .. name,
-      run = function(ctx)
-        T.panel(ctx, name)
-      end,
-    }
-  end
   rex.action{
     name = "trex_delete",
     title = "Thread: Delete…",

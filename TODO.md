@@ -17,7 +17,6 @@ decided, what is built, and what is left.
 | Session | The live Rex session of a thread. It exists only while the thread is not settled. |
 | State | Working, Attn, or Settled. |
 | Settle / Reopen | Settle closes the session and keeps everything else. Reopen rebuilds the session and resumes the conversation. |
-| Panel | An on-demand tab in a thread's session: `shell`, `files`, or `git`. |
 | Link | A thread's Linear issue and its pull request. |
 | Automation | A saved prompt with a schedule. Each firing is a run, and a run makes a thread. |
 | Host | The machine a thread lives on: its workspace, agent, and record are there. |
@@ -107,10 +106,6 @@ decided, what is built, and what is left.
       `t` go to a thread, `d` settle, `g` git, `e` files, `enter` shell
 - [x] Go to: a picker of every thread on every machine, attn first. A settled
       thread is reopened.
-- [x] Panels `shell`, `files` (Neovim), and `git` (lazygit): go to the tab, or
-      make it in the folder of the session's first tab. They are Rex actions,
-      not a trex command, and work in any session. Settle closes them with
-      the session.
 - [x] `scripts/setup-trex` in the dotfiles builds and installs trex on a
       machine
 - [x] New thread: one box; one word is the name, more is the first message
@@ -131,7 +126,7 @@ decided, what is built, and what is left.
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
       `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles
 - [x] The Rex actions are in this repo, as `rex/trex.lua`, and stand alone:
-      `setup{ prefix, panels }` defines them and binds the suggested keys.
+      `setup{ prefix }` defines them and binds the suggested keys.
       The README documents the keys and how to bind your own.
 - [x] `trex delete THREAD` (also `trex clean THREAD`) removes a settled
       thread's worktree, branch, and record. It refuses when files are
@@ -193,7 +188,7 @@ decided, what is built, and what is left.
 
 - [ ] Run each action from the app on a laptop, for a thread on another
       machine
-- [ ] Try the keys and the panels in the app
+- [ ] Try the keys in the app
 - [ ] A default host in the config. Today "New" uses the machine of the
       focused session.
 - [ ] Offer the project of the focused session first in the project picker

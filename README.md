@@ -117,9 +117,6 @@ author uses, with `ctrl+f` as the prefix:
 | `d` | `trex_settle` | Settle the thread of the session you are in. |
 | `x` | `trex_delete` | Delete a settled thread: its worktree, branch, and record. Asks again when work would be lost. |
 | `r` | `trex_automations` | Automations: make one, or pick one to run now, enable, disable, or delete. |
-| `g` | `trex_panel_git` | The `git` panel: lazygit. |
-| `e` | `trex_panel_files` | The `files` panel: your `$EDITOR`. |
-| `enter` | `trex_panel_shell` | The `shell` panel. |
 
 Every action is also in Rex's command palette under "Thread:", so you can
 try one before you bind it.
@@ -150,27 +147,6 @@ rex.bind("ctrl+f>x", "trex_settle")
 After a change, `rex config reload` applies it and `rex keymap` shows what is
 bound. A sequence that starts with a key that is also bound alone does not
 work, and Rex reports it as a problem in the config.
-
-### Panels
-
-A panel is a tab that a session gains when you ask for it. The key goes to
-the tab with that label, and makes it first when it is missing, in the folder
-the session's first tab works in. Panels work in every Rex session, thread
-or not.
-
-`panels` replaces a panel's command, or adds a panel. Each new panel gets an
-action named `trex_panel_<label>`:
-
-```lua
-trex.setup{
-  prefix = "ctrl+f",
-  panels = {
-    files = { command = { "fish", "-c", "nvim; exec fish" } },
-    logs = { command = { "tail", "-f", "log/development.log" } },
-  },
-}
-rex.bind("ctrl+f>l", "trex_panel_logs")
-```
 
 ### Other machines
 
