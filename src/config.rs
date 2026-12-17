@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn with_no_file_trex_picks() {
-        let r = resolve_from("", "ctm", Settings::default()).unwrap();
+        let r = resolve_from("", "api", Settings::default()).unwrap();
         assert_eq!(
             r,
             Resolved { workspace: Workspace::Worktree, base: None, agent: Agent::Claude, model: None }
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn defaults_apply_to_every_project() {
-        let r = resolve_from(FILE, "ctm", Settings::default()).unwrap();
+        let r = resolve_from(FILE, "api", Settings::default()).unwrap();
         assert_eq!(r.workspace, Workspace::Worktree);
         assert_eq!(r.base.as_deref(), Some("master"));
         assert_eq!((r.agent, r.model.as_deref()), (Agent::Claude, Some("opus")));
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_bad_model_is_an_error() {
-        assert!(resolve_from("", "ctm", Settings { model: Some("gpt/5".into()), ..Default::default() }).is_err());
-        assert!(resolve_from("", "ctm", Settings { model: Some("claude/".into()), ..Default::default() }).is_err());
+        assert!(resolve_from("", "api", Settings { model: Some("gpt/5".into()), ..Default::default() }).is_err());
+        assert!(resolve_from("", "api", Settings { model: Some("claude/".into()), ..Default::default() }).is_err());
     }
 }

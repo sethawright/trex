@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn slugify_joins_words_with_dashes() {
         assert_eq!(slugify("Fix the Login redirect!"), "fix-the-login-redirect");
-        assert_eq!(slugify("  HAL-123: tidy_up  "), "hal-123-tidy-up");
+        assert_eq!(slugify("  ENG-123: tidy_up  "), "eng-123-tidy-up");
         assert_eq!(slugify("***"), "");
     }
 

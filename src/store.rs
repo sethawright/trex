@@ -48,7 +48,7 @@ pub struct AgentStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Thread {
-    /// The repo's folder name, such as `ctm`, or `scratch` for a thread
+    /// The repo's folder name, such as `api`, or `scratch` for a thread
     /// with no project.
     pub project: String,
     /// The dashed name, unique in its project. It names the worktree folder.

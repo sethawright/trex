@@ -33,7 +33,7 @@ decided, what is built, and what is left.
   Lua actions run `trex` on the chosen host and merge the lists, as the project
   and worktree pickers already do.
 - **Automations belong to a host** and run there. One on a laptop does not run
-  while the laptop sleeps, so the mini is the usual place.
+  while the laptop sleeps, so an always-on machine is the usual place.
 - **States.** Working when the agent reports `working`. Attn when it reports
   `blocked`, `done`, `idle`, or `error`. Settled when the user settles, when an
   untouched automation run reports `done`, or when the thread's PR is merged or
@@ -159,7 +159,7 @@ decided, what is built, and what is left.
 ### Links
 
 - [ ] Linear API key from 1Password, read at run time; one GraphQL call
-- [ ] Find an issue ID such as `HAL-123` in a thread name and link it
+- [ ] Find an issue ID such as `ENG-123` in a thread name and link it
 - [ ] New thread from a picker of the user's assigned Linear issues
 - [ ] Use Linear's suggested branch name for those threads
 - [ ] Store the issue ID, title, and URL on the thread
