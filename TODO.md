@@ -177,6 +177,9 @@ decided, what is built, and what is left.
 - [ ] An old watcher that saves a thread drops the fields a newer trex
       added. Make the record keep fields it does not know.
 - [ ] Bind a project to Linear teams, so that an issue picks its project
+
+### Automations
+
 - [ ] Definitions in the config: name, schedule, project, prompt, and optional
       workspace, base, and model
 - [ ] An automation uses the defaults unless it sets its own preferences
