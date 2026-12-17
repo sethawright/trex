@@ -149,6 +149,9 @@ decided, what is built, and what is left.
       status to Rex as Claude Code does, checked live. Pi takes a session ID
       up front; a Codex conversation is found by its directory and start
       time.
+- [x] The model menu lists the models that Codex and Pi report, after the
+      config's own `models`. Claude Code has no list, so its models come
+      from the config.
 
 ## To do
 
@@ -171,7 +174,8 @@ decided, what is built, and what is left.
 
 ### Agents
 
-- [ ] Confirm that each agent comes up on the model that was chosen
+- [ ] Confirm that Claude Code comes up on the model that was chosen. Codex
+      and Pi do.
 - [ ] Two Codex threads that share one main checkout cannot be told apart:
       reopening either resumes the newest Codex conversation there
 - [ ] Name a thread with the thread's own agent when Claude Code is missing

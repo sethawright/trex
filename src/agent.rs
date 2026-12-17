@@ -165,3 +165,40 @@ pub fn command(thread: &Thread) -> Result<Vec<String>> {
     }
     Ok(argv)
 }
+
+/// The models that the installed agents say they have, each as the
+/// `agent/model` to ask for and a name for people. Codex and Pi can list
+/// theirs. Claude Code cannot, so its models come from the config. An agent
+/// that is not installed, or does not answer, adds nothing.
+pub fn installed_models() -> Vec<(String, String)> {
+    let run = |program: &str, args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
+    };
+    let mut models = Vec::new();
+    if let Some(catalog) = run("codex", &["debug", "models"]) {
+        let catalog: serde_json::Value = serde_json::from_str(&catalog).unwrap_or_default();
+        for model in catalog["models"].as_array().into_iter().flatten() {
+            // Codex hides the models that its own picker does not offer.
+            if let (Some(slug), Some("list")) = (model["slug"].as_str(), model["visibility"].as_str()) {
+                let name = model["display_name"].as_str().unwrap_or(slug);
+                models.push((format!("codex/{slug}"), format!("Codex: {name}")));
+            }
+        }
+    }
+    // A table: a heading line, then provider and model in the first columns.
+    if let Some(table) = run("pi", &["--list-models"]) {
+        for line in table.lines().skip(1) {
+            let mut columns = line.split_whitespace();
+            if let (Some(provider), Some(model)) = (columns.next(), columns.next()) {
+                models.push((format!("pi/{provider}/{model}"), format!("Pi: {model} from {provider}")));
+            }
+        }
+    }
+    models
+}

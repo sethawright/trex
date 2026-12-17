@@ -263,7 +263,7 @@ local function pick_settings(ctx, host, name)
   for _, line in ipairs(trex(ctx, host, argv)) do
     local f = fields(line)
     if f[1] == "offer" then
-      offers[#offers + 1] = f[2]
+      offers[#offers + 1] = { id = f[2], subtitle = f[3] ~= "" and f[3] or nil }
     else
       defaults[f[1]] = f[2] or ""
     end
@@ -303,10 +303,10 @@ local function pick_settings(ctx, host, name)
   end
 
   -- The default first, then the rest of the menu. Typed text is a model too.
-  local items, seen = { defaults.model }, { [defaults.model] = true }
+  local items, seen = { { id = defaults.model, subtitle = "the default" } }, { [defaults.model] = true }
   for _, offer in ipairs(offers) do
-    if not seen[offer] then
-      items[#items + 1], seen[offer] = offer, true
+    if not seen[offer.id] then
+      items[#items + 1], seen[offer.id] = offer, true
     end
   end
   local model = rex.ui.pick{

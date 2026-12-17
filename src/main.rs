@@ -423,7 +423,8 @@ fn projects() -> Result<()> {
 }
 
 /// For a picker: what a new thread would get with nothing picked, then one
-/// `offer` line for each model on the menu.
+/// `offer` line for each model on the menu, with a name for people when
+/// there is one.
 fn options(project: Option<String>) -> Result<()> {
     let config = Config::load()?;
     let project = project.unwrap_or_else(|| config::SCRATCH.to_string());
@@ -439,8 +440,20 @@ fn options(project: Option<String>) -> Result<()> {
     println!("workspace\t{workspace}");
     println!("base\t{}", settings.base.unwrap_or_default());
     println!("model\t{model}");
+    // The config's menu first, in its order, then what the installed
+    // agents list themselves.
+    let mut offered: Vec<String> = Vec::new();
     for offer in &config.models {
-        println!("offer\t{offer}");
+        if !offered.contains(offer) {
+            println!("offer\t{offer}\t");
+            offered.push(offer.clone());
+        }
+    }
+    for (offer, name) in agent::installed_models() {
+        if !offered.contains(&offer) {
+            println!("offer\t{offer}\t{name}");
+            offered.push(offer);
+        }
     }
     Ok(())
 }

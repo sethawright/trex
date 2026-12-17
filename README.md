@@ -192,6 +192,9 @@ workspace = "worktree"            # or "checkout": the project's main checkout
 base = "main"                     # unset: the remote's default branch
 model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 
+# The menu a picker offers. trex adds the models that Codex and Pi list.
+models = ["claude/claude-opus-5-5", "claude/claude-sonnet-5-5"]
+
 [projects.dotfiles]
 workspace = "checkout"
 
