@@ -59,6 +59,39 @@ pub fn session_exists(session_id: &str) -> Result<bool> {
     }))
 }
 
+/// Shows a notification in the Rex apps connected to this server. A
+/// terminal that is in no window asks for it, the way any program in a
+/// terminal can, so Rex's own notification settings decide how it appears.
+/// `session` is where that terminal runs: the thread's, or any other.
+pub fn notify(session: Option<&str>, title: &str, body: &str) -> Result<()> {
+    let session = match session {
+        Some(id) => id.to_string(),
+        None => {
+            let reply: Value = serde_json::from_str(&rex(&["ls", "--json"])?).context("rex ls did not print JSON")?;
+            reply["sessions"][0]["session_id"].as_str().context("there is no Rex session to notify from")?.to_string()
+        }
+    };
+    // The title ends at the first semicolon, and a control character would
+    // end the whole request.
+    let clean = |text: &str, no_semicolon: bool| -> String {
+        text.chars()
+            .map(|c| if c.is_control() || (no_semicolon && c == ';') { ' ' } else { c })
+            .take(200)
+            .collect()
+    };
+    let (title, body) = (clean(title, true), clean(body, false));
+    let args = serde_json::json!({
+        "session_id": session,
+        "flavor": "com.superlogical.terminal.shell",
+        "label": "trex-notify",
+        "options": {
+            "shell": "none",
+            "command": ["sh", "-c", "printf '\\033]777;notify;%s;%s\\007' \"$1\" \"$2\"; sleep 1", "sh", title, body],
+        },
+    });
+    rex(&["api", "call", "session.new_block", &args.to_string()]).map(|_| ())
+}
+
 pub fn kill_session(session_id: &str) -> Result<()> {
     rex(&["kill", session_id]).map(|_| ())
 }

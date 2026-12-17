@@ -140,6 +140,11 @@ decided, what is built, and what is left.
       closed. `--dry-run` shows what would go. `ctrl+f` `x` deletes from a
       picker.
 - [x] A thread record keeps the fields that its build does not know
+- [x] Notifications through Rex, with a `[notify]` preference: an agent
+      that stops (`attn`), a thread that trex settles (`settled`), and a
+      pull request that appears or changes (`pr`). `trex notify` sends a
+      test one. Rex receives them; how the app shows one that comes from a
+      terminal in no window is not yet confirmed by eye.
 
 ## To do
 

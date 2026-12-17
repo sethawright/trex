@@ -58,7 +58,7 @@ fn catch_up() -> Result<()> {
             .get("records")
             .and_then(Value::as_array)
             .and_then(|records| records.iter().find(|r| record_id(r).is_empty()));
-        apply(&mut thread, root)?;
+        apply(&mut thread, root, false)?;
     }
     Ok(())
 }
@@ -112,14 +112,14 @@ fn handle(event: &Value) -> Result<()> {
         t.rex_session.as_deref() == Some(session) && t.agent_block.as_deref() == Some(block)
     });
     match thread {
-        Some(mut thread) => apply(&mut thread, record),
+        Some(mut thread) => apply(&mut thread, record, true),
         None => Ok(()),
     }
 }
 
 /// Sets the thread's state from its agent's root status record. None
 /// means the agent reports nothing, as when it has exited: your move.
-fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
+fn apply(thread: &mut Thread, record: Option<&Value>, announce: bool) -> Result<()> {
     // Settled is the user's word. A late report does not undo it.
     if thread.state == State::Settled {
         return Ok(());
@@ -137,12 +137,34 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
     if same {
         return Ok(());
     }
+    let stopped = thread.state == State::Working && state == State::Attn;
     thread.state = state;
     thread.agent_status = status;
     store::save(thread)?;
+    // Only a working agent that stops is news. What it was blocked on
+    // changing, or an idle agent exiting, is not.
+    if announce && stopped {
+        crate::notify::thread(thread, |n| n.attn, &stopped_because(thread.agent_status.as_ref()));
+    }
     let detail = thread.agent_status.as_ref().map(|s| s.state.as_str()).unwrap_or("no status");
     println!("{}\t{}\t{}", thread.id(), thread.state.as_str(), detail);
     Ok(())
+}
+
+/// Why a working agent stopped, for a notification.
+fn stopped_because(status: Option<&AgentStatus>) -> String {
+    let Some(status) = status else {
+        return "The agent exited".to_string();
+    };
+    let msg = status.msg.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    match (status.state.as_str(), msg) {
+        ("blocked", Some(msg)) => format!("Needs you: {msg}"),
+        ("blocked", None) => "Needs you".to_string(),
+        ("error", Some(msg)) => format!("Stopped with an error: {msg}"),
+        ("error", None) => "Stopped with an error".to_string(),
+        (_, Some(msg)) => format!("Finished: {msg}"),
+        (_, None) => "Finished".to_string(),
+    }
 }
 
 /// Working while the agent works. Anything else is the user's move.
