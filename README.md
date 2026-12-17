@@ -79,6 +79,7 @@ trex new --no-project "what is a monad"  # no repo: a scratch folder
 trex new --issue ENG-123                 # from a Linear issue
 trex issues                              # your open Linear issues
 trex list
+trex list attn                           # only the threads that need you
 trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
 trex status
