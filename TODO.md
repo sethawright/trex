@@ -125,7 +125,6 @@ decided, what is built, and what is left.
 - [ ] README: a demo recording, as rex-fingers has
 - [ ] Move the Rex actions (`rex/threads.lua`) from the dotfiles into this
       repo, so that other people can use the keys and pickers
-- [ ] Choose a license
 
 ### Watcher and states
 

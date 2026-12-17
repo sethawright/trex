@@ -100,3 +100,7 @@ model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 [projects.dotfiles]
 workspace = "checkout"
 ```
+
+## License
+
+[MIT](LICENSE)
