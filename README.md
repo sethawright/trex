@@ -81,6 +81,8 @@ trex list
 trex list attn                           # only the threads that need you
 trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
+trex delete api/add-health-check         # the worktree, branch, and record
+trex clean                               # delete every thread whose PR is merged or closed
 trex status
 ```
 
@@ -112,6 +114,7 @@ author uses, with `ctrl+f` as the prefix:
 | `w` | `trex_threads_working` | Go to a working thread. |
 | `s` | `trex_threads_settled` | Go to a settled thread, which reopens it. |
 | `d` | `trex_settle` | Settle the thread of the session you are in. |
+| `x` | `trex_delete` | Delete a settled thread: its worktree, branch, and record. Asks again when work would be lost. |
 | `g` | `trex_panel_git` | The `git` panel: lazygit. |
 | `e` | `trex_panel_files` | The `files` panel: your `$EDITOR`. |
 | `enter` | `trex_panel_shell` | The `shell` panel. |

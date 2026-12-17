@@ -86,6 +86,37 @@ pub fn pull_request(repo: &Path, branch: &str) -> Option<crate::store::PullReque
     found.into_iter().next()
 }
 
+/// The files in `worktree` that are changed or not tracked, as git lists them.
+pub fn changes(worktree: &Path) -> Result<Vec<String>> {
+    Ok(git(worktree, &["status", "--porcelain"])?.lines().map(str::to_string).collect())
+}
+
+/// How many commits only `branch` has: no remote has them and no other
+/// local branch does. Zero means that deleting the branch loses nothing: it
+/// was pushed, merged, or never used.
+pub fn unpushed(repo: &Path, branch: &str) -> Result<usize> {
+    let others = format!("--exclude={branch}");
+    let count = git(repo, &["rev-list", "--count", branch, "--not", "--remotes", &others, "--branches"])?;
+    count.parse().with_context(|| format!("git counted {count:?} commits"))
+}
+
+/// Removes the worktree at `path`. With `force`, its changes go with it.
+pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<()> {
+    let path = path.to_str().context("the worktree path is not UTF-8")?;
+    let mut args = vec!["worktree", "remove"];
+    if force {
+        args.push("--force");
+    }
+    args.push(path);
+    git(repo, &args)?;
+    Ok(())
+}
+
+pub fn delete_branch(repo: &Path, branch: &str) -> Result<()> {
+    git(repo, &["branch", "--quiet", "-D", branch])?;
+    Ok(())
+}
+
 /// Makes a worktree at `path` on a new branch that starts at `base`.
 pub fn add_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> Result<()> {
     if let Some(parent) = path.parent() {

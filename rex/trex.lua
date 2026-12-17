@@ -542,6 +542,58 @@ function T.settle(ctx)
   trex(ctx, hosts(ctx)[1], { "settle", "--session", ctx.session_id }, nil, ctx.session_id)
 end
 
+-- Deletes a settled thread picked from every machine: its worktree, its
+-- branch, and its record. trex refuses when work would be lost, and then
+-- the question is asked again with what is at risk.
+function T.delete(ctx)
+  local list = hosts(ctx)
+  local items, map = {}, {}
+  for _, host in ipairs(list) do
+    local ok, lines = pcall(trex, ctx, host, { "list", "settled", "--porcelain" })
+    if ok then
+      map[host.key] = host
+      for _, line in ipairs(lines) do
+        local f = fields(line)
+        items[#items + 1] = {
+          id = host.key .. "\t" .. f[2],
+          title = f[4] ~= "" and f[4] or f[2],
+          subtitle = f[2],
+          detail = #list > 1 and host.name or nil,
+          icon = "document",
+        }
+      end
+    end
+  end
+  local picked = rex.ui.pick{
+    title = "Delete thread",
+    placeholder = "Filter settled threads",
+    confirm = "Delete",
+    items = items,
+  }
+  if picked == nil then
+    return
+  end
+  local key, id = picked:match("^(.-)\t(.+)$")
+  local ok, err = pcall(trex, ctx, map[key], { "clean", id }, 30)
+  if ok then
+    return
+  end
+  local risk = tostring(err):match("^(.*); pass %-%-force")
+  if risk == nil then
+    error(err, 0)
+  end
+  local answer = rex.ui.pick{
+    title = "Work would be lost",
+    items = {
+      { id = "keep", title = "Keep the thread", subtitle = risk },
+      { id = "force", title = "Delete it anyway", subtitle = "The work cannot be recovered" },
+    },
+  }
+  if answer == "force" then
+    trex(ctx, map[key], { "clean", id, "--force" }, 30)
+  end
+end
+
 -- The tabs a session can gain on demand, by label.
 -- A panel's value is the options of its terminal. `command` runs through
 -- your login shell. setup{ panels = { ... } } replaces or adds panels.
@@ -603,6 +655,7 @@ T.keys = {
   w = "trex_threads_working",
   s = "trex_threads_settled",
   d = "trex_settle",
+  x = "trex_delete",
   g = "trex_panel_git",
   e = "trex_panel_files",
   enter = "trex_panel_shell",
@@ -667,6 +720,13 @@ function T.setup(opts)
       end,
     }
   end
+  rex.action{
+    name = "trex_delete",
+    title = "Thread: Delete…",
+    run = function(ctx)
+      T.delete(ctx)
+    end,
+  }
   rex.action{
     name = "trex_settle",
     title = "Thread: Settle",

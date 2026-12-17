@@ -67,6 +67,21 @@ enum Cmd {
     /// Look up each open thread's pull request, and settle a thread whose
     /// pull request was merged or closed
     Sync,
+    /// Delete a settled thread: its worktree, its branch, and its record.
+    /// Refuses when that would lose work
+    #[command(visible_alias = "delete")]
+    Clean {
+        /// project/slug, or the slug [default: every settled thread whose
+        /// pull request was merged or closed]
+        thread: Option<String>,
+        /// Remove it even when work would be lost: changed files, and
+        /// commits that are on no remote
+        #[arg(long, requires = "thread")]
+        force: bool,
+        /// Say what would be removed, and remove nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// List threads: attn, then working, then settled
     List {
         /// Only threads in these states [default: every state]
@@ -129,6 +144,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
+        Cmd::Clean { thread, force, dry_run } => clean(thread.as_deref(), force, dry_run),
         Cmd::List { states, json, porcelain } => list(&states, json, porcelain),
         Cmd::Projects => projects(),
         Cmd::Options { project } => options(project),
@@ -308,6 +324,7 @@ fn new(
         agent_status: None,
         issue: issue.as_ref().or(mentioned.as_ref()).map(linear::Issue::link),
         pr: None,
+        extra: Default::default(),
         created_at: now.clone(),
         updated_at: now,
     };
@@ -484,6 +501,107 @@ fn settle(mut thread: Thread) -> Result<()> {
     println!("settled {}", thread.id());
     if let Some(session) = session {
         rex::kill_session(&session)?;
+    }
+    Ok(())
+}
+
+/// Why removing the thread would lose work, or None when it would not.
+fn work_at_risk(thread: &Thread) -> Result<Option<String>> {
+    let Some(repo) = &thread.repo else {
+        // A thread with no project: its folder holds whatever the agent made.
+        let empty = match std::fs::read_dir(&thread.workspace) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(_) => true,
+        };
+        return Ok((!empty).then(|| format!("{} is not empty", thread.workspace.display())));
+    };
+    let Some(branch) = &thread.branch else {
+        // It shares the main checkout, which stays.
+        return Ok(None);
+    };
+    if thread.workspace.is_dir() {
+        let changes = git::changes(&thread.workspace)?;
+        if !changes.is_empty() {
+            return Ok(Some(format!("{} changed or new files in {}", changes.len(), thread.workspace.display())));
+        }
+    }
+    if !git::branch_exists(repo, branch) {
+        return Ok(None);
+    }
+    // A merged pull request has the work, even when its commits were
+    // squashed and the remote branch is gone.
+    if thread.pr.as_ref().is_some_and(|pr| pr.state == "MERGED") {
+        return Ok(None);
+    }
+    let unpushed = git::unpushed(repo, branch)?;
+    Ok((unpushed > 0).then(|| format!("{unpushed} commits on {branch} are on no remote and no other branch")))
+}
+
+/// Removes one settled thread: the worktree and branch trex made for it, or
+/// its scratch folder, then its record. The agent's conversation stays.
+fn clean_one(thread: &Thread, force: bool, dry_run: bool) -> Result<()> {
+    if thread.state != State::Settled {
+        bail!("{} is not settled; settle it first", thread.id());
+    }
+    if !force {
+        if let Some(risk) = work_at_risk(thread)? {
+            bail!("{}: {risk}; pass --force to remove it anyway", thread.id());
+        }
+    }
+    let mut removed = Vec::new();
+    match (&thread.repo, &thread.branch) {
+        (Some(repo), Some(branch)) => {
+            if thread.workspace.is_dir() {
+                if !dry_run {
+                    git::remove_worktree(repo, &thread.workspace, force)?;
+                }
+                removed.push(format!("worktree {}", thread.workspace.display()));
+            }
+            if git::branch_exists(repo, branch) {
+                if !dry_run {
+                    git::delete_branch(repo, branch)?;
+                }
+                removed.push(format!("branch {branch}"));
+            }
+        }
+        (Some(_), None) => {}
+        (None, _) => {
+            if thread.workspace.is_dir() {
+                if !dry_run {
+                    std::fs::remove_dir_all(&thread.workspace)
+                        .with_context(|| format!("cannot remove {}", thread.workspace.display()))?;
+                }
+                removed.push(format!("folder {}", thread.workspace.display()));
+            }
+        }
+    }
+    if !dry_run {
+        store::delete(thread)?;
+    }
+    removed.push("record".to_string());
+    let verb = if dry_run { "would remove" } else { "removed" };
+    println!("{verb} {}: {}", thread.id(), removed.join(", "));
+    Ok(())
+}
+
+fn clean(name: Option<&str>, force: bool, dry_run: bool) -> Result<()> {
+    if let Some(name) = name {
+        return clean_one(&store::find(Some(name))?, force, dry_run);
+    }
+    // With no thread named: only the ones whose work is over.
+    let mut failed = 0;
+    for thread in store::all()? {
+        let finished = thread.pr.as_ref().is_some_and(|pr| pr.is_done());
+        if thread.state != State::Settled || !finished {
+            continue;
+        }
+        if let Err(err) = clean_one(&thread, false, dry_run) {
+            eprintln!("trex: skipped {err:#}");
+            failed += 1;
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} threads were not removed");
     }
     Ok(())
 }

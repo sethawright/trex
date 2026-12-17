@@ -106,6 +106,10 @@ pub struct Thread {
     pub pr: Option<PullRequest>,
     pub created_at: String,
     pub updated_at: String,
+    /// Fields this build does not know. A newer trex wrote them, and an
+    /// older one that saves the thread must not drop them.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Thread {
@@ -157,6 +161,16 @@ pub fn save(thread: &mut Thread) -> Result<()> {
     fs::write(&tmp, serde_json::to_string_pretty(thread)? + "\n")
         .with_context(|| format!("cannot write {}", tmp.display()))?;
     fs::rename(&tmp, &path).with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(())
+}
+
+/// Removes the thread's record. Its folder goes too when it was the last.
+pub fn delete(thread: &Thread) -> Result<()> {
+    let path = path_of(&thread.project, &thread.slug)?;
+    fs::remove_file(&path).with_context(|| format!("cannot remove {}", path.display()))?;
+    if let Some(dir) = path.parent() {
+        let _ = fs::remove_dir(dir);
+    }
     Ok(())
 }
 

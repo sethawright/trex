@@ -133,6 +133,13 @@ decided, what is built, and what is left.
 - [x] The Rex actions are in this repo, as `rex/trex.lua`, and stand alone:
       `setup{ prefix, panels }` defines them and binds the suggested keys.
       The README documents the keys and how to bind your own.
+- [x] `trex delete THREAD` (also `trex clean THREAD`) removes a settled
+      thread's worktree, branch, and record. It refuses when files are
+      changed or commits are on no remote and no other branch; `--force` overrides. `trex clean`
+      alone removes every settled thread whose pull request is merged or
+      closed. `--dry-run` shows what would go. `ctrl+f` `x` deletes from a
+      picker.
+- [x] A thread record keeps the fields that its build does not know
 
 ## To do
 
@@ -177,8 +184,6 @@ decided, what is built, and what is left.
 - [ ] Start a real thread from an issue with `ctrl+f` `i`. The issue list and
       one issue's lookup are tested against Linear itself; a whole thread
       from an issue, and a real pull request, are not.
-- [ ] An old watcher that saves a thread drops the fields a newer trex
-      added. Make the record keep fields it does not know.
 - [ ] Bind a project to Linear teams, so that an issue picks its project
 
 ### Automations
@@ -203,12 +208,6 @@ decided, what is built, and what is left.
       reach Chrome on the laptop from its host.
 - [ ] Decide: do automation runs get browser access? Suggested: off unless an
       automation turns it on.
-
-### Cleanup
-
-- [ ] A command that removes a settled thread's worktree and branch
-- [ ] A command that deletes a thread record
-- [ ] Decide what cleanup does with a scratch thread's folder
 
 ## Open questions
 
