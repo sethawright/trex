@@ -158,6 +158,9 @@ decided, what is built, and what is left.
       prompts than the run sent
 - [x] A thread takes its session's name: rename the session in Rex, and the
       thread's title and ID follow. The branch and the folder do not.
+- [x] A default host: `setup{ host }` names the machine for new threads and
+      the routines menu. A routine's editor opens in a session of its own
+      on that machine. Checked from a laptop against another machine.
 
 ## To do
 
@@ -190,8 +193,6 @@ decided, what is built, and what is left.
 - [ ] Run each action from the app on a laptop, for a thread on another
       machine
 - [ ] Try the keys in the app
-- [ ] A default host in the config. Today "New" uses the machine of the
-      focused session.
 - [ ] Offer the project of the focused session first in the project picker
 - [ ] `ask` list in the config: which settings new-thread asks about. The rest
       use defaults.

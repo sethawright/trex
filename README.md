@@ -159,9 +159,22 @@ work, and Rex reports it as a problem in the config.
 
 ### Other machines
 
-When the Rex app is connected to other machines, the thread pickers list the
-threads of all of them, and "New with options" asks which machine the thread
-goes on. Each machine needs trex installed, with its own config.
+A thread runs on the machine that has its worktree and its agent. Rex shows
+the session of a thread on another machine as it shows a local one, so the
+lists hold the threads of every machine in `rex hosts`, and each machine
+needs trex installed.
+
+A new thread, and the routines menu, use the machine of the focused session.
+To send them to one machine from wherever you are, name it as `host`, by
+its name in `rex hosts`:
+
+```lua
+trex.setup{ prefix = "ctrl+f", host = "studio" }
+```
+
+On that machine itself, where the name is not in `rex hosts`, `host` does
+nothing: new threads are local there. "New with options" still asks which
+machine.
 
 ## Configure
 
