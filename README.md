@@ -202,6 +202,42 @@ workspace = "checkout"
 key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
 
+### Agent flags, approvals, and the browser
+
+`[agents.NAME]` holds arguments that trex adds each time it starts that
+agent. trex adds none by itself, so an agent asks what it asks by default.
+Use them to say how much an agent may do unasked, and to give it a browser:
+
+```toml
+[agents.claude]
+# auto: a classifier approves what is safe. --chrome: Claude in Chrome.
+args = ["--permission-mode", "auto", "--chrome"]
+
+[agents.codex]
+# Approvals go to Codex's automatic review. Its Chrome plugin is a setting
+# of Codex itself.
+args = ["--approve-for-me"]
+
+[agents.pi]
+# Pi asks about no commands. --approve trusts a project's own Pi files.
+args = ["--approve"]
+```
+
+Each agent reaches Chrome its own way, and trex only passes the flag:
+
+- Claude Code: the Claude in Chrome extension, with `--chrome`. It reaches
+  each Chrome that is signed in to your account, on any machine, and asks
+  which one when there is more than one.
+- Codex: its Chrome extension and plugin, which are on or off in Codex's
+  own config.
+- Pi: an MCP server. `pi mcp add chrome-devtools -- npx -y
+  chrome-devtools-mcp@latest --autoConnect` adds Google's, which attaches
+  to the Chrome on the same machine once you turn on remote debugging at
+  `chrome://inspect/#remote-debugging`. Chrome asks you to allow each
+  connection.
+
+These arguments go to every thread of the agent, the runs of routines too.
+
 ### Routines
 
 A routine starts a thread by itself on a schedule. Each one is a file,

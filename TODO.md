@@ -161,6 +161,9 @@ decided, what is built, and what is left.
 - [x] A default host: `setup{ host }` names the machine for new threads and
       the routines menu. A routine's editor opens in a session of its own
       on that machine. Checked from a laptop against another machine.
+- [x] `[agents.NAME] args`: arguments added to each start of an agent, for
+      approvals and the browser. Claude Code with `--chrome` reaches Chrome
+      from a thread, checked live.
 
 ## To do
 
@@ -213,19 +216,13 @@ decided, what is built, and what is left.
 
 ### Browser access
 
-- [ ] Give every thread's agent access to the user's real Chrome and all of
-      its tabs
-- [ ] One route that works for Claude Code, Codex, and Pi
-- [ ] A local thread reaches Chrome on the same machine. A remote thread must
-      reach Chrome on the laptop from its host.
-- [ ] Decide: do routine runs get browser access? Suggested: off unless an
-      routine turns it on.
+- [ ] Codex and Pi in the browser: neither is tried in a thread. Pi needs
+      remote debugging turned on in Chrome.
+- [ ] A routine that gets no browser, or fewer approvals, than a thread you
+      start yourself. Today the agent's arguments are the same for both.
 
 ## Open questions
 
-- Which tool attaches to the running Chrome profile, and what Chrome needs to
-  allow it
-- Whether routine runs get browser access
 - Whether a fuller thread picker is wanted, with the Linear title and the
   agent's last message, beside Rex's own switcher
 

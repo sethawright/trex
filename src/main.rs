@@ -1001,7 +1001,7 @@ fn reopen(name: Option<&str>) -> Result<()> {
 /// terminal becomes a shell in the workspace, so the tab stays.
 fn run_agent(id: &str) -> Result<()> {
     let mut thread = store::find(Some(id))?;
-    let argv = agent::command(&thread)?;
+    let argv = agent::command(&thread, Config::load()?.agent_args(thread.agent))?;
     // Sent once: the next time the agent is resumed, it only resumes.
     if thread.next_prompt.take().is_some() {
         store::save(&mut thread)?;

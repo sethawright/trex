@@ -202,9 +202,11 @@ fn read_conversation(agent: Agent, entries: impl Iterator<Item = serde_json::Val
 /// The command that runs the thread's agent: it resumes the thread's
 /// conversation when there is one. Otherwise it starts that conversation,
 /// with the thread's prompt as the first message. `next_prompt` is a
-/// message to send a resumed conversation.
-pub fn command(thread: &Thread) -> Result<Vec<String>> {
+/// message to send a resumed conversation. `extra` is what the config adds
+/// for the agent: it goes first, where each agent takes its general flags.
+pub fn command(thread: &Thread, extra: &[String]) -> Result<Vec<String>> {
     let mut argv = vec![thread.agent.as_str().to_string()];
+    argv.extend(extra.iter().cloned());
     let prompt = thread.prompt.clone();
     let next = thread.next_prompt.clone();
     // "--": a prompt may begin with a dash.

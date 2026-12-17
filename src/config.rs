@@ -15,6 +15,9 @@
 //! [projects.dotfiles]
 //! workspace = "checkout"
 //!
+//! [agents.claude]                # also [agents.codex] and [agents.pi]
+//! args = ["--permission-mode", "auto", "--chrome"]   # added to each start
+//!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
 //! key_command = ["op", "read", "op://Private/Linear API key/credential"]
@@ -68,6 +71,16 @@ pub struct Config {
     projects: HashMap<String, Settings>,
     #[serde(default)]
     pub linear: Linear,
+    /// Settings for each agent, by its name: claude, codex, pi.
+    #[serde(default)]
+    agents: HashMap<String, AgentSettings>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct AgentSettings {
+    /// Arguments added each time trex starts the agent, before its own.
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -123,6 +136,11 @@ impl Config {
 
     /// Settles every setting for a new thread in `project`. `flags` holds
     /// what the command line gave.
+    /// The arguments that the config adds to an agent's command.
+    pub fn agent_args(&self, agent: Agent) -> &[String] {
+        self.agents.get(agent.as_str()).map(|a| a.args.as_slice()).unwrap_or_default()
+    }
+
     pub fn resolve(&self, project: &str, flags: Settings) -> Result<Resolved> {
         let project = self.projects.get(project).cloned().unwrap_or_default();
         let layers = [flags, project, self.defaults.clone()];
