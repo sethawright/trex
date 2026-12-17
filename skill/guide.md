@@ -120,16 +120,62 @@ trex routine enable NAME
 trex routine delete NAME     # remove the file; its threads stay
 ```
 
-To make or change a routine yourself, write the file, then run
-`trex routine list`: trex gives a changed routine its schedule as it runs.
-Confirm that the state is `enabled`. A state of `broken` means the file has
-a mistake: `trex install` says what it is.
-`trex routine new NAME` and `edit NAME` open an editor for a person; with
-no terminal they only print the file's path.
-
 A run settles itself when the agent finishes and asked nothing. If the
 agent asks a question or stops in an error, the thread stays open at
 `attn`.
+
+### Make a routine
+
+Do this when the user asks for something to happen on a schedule.
+
+1. Settle the parts with the user if they did not say them: what to do,
+   when, and in which project, or in none.
+2. Pick a name: lowercase letters, digits, dashes, such as `pr-triage`.
+   Run `trex routine list`: the name must not be there, and its last
+   column shows the folder that the files are in.
+3. Write `NAME.toml` in that folder, with the keys shown above.
+   - `schedule`: one of the forms above. Turn what the user said into one:
+     "every morning" is `daily 09:00`, with the hour they mean. If they
+     want two times a day, make two routines.
+   - `prompt`: see the next list.
+   - `project`: a name from `trex projects`. Leave it out when the work
+     needs no repo, such as a look at a mailbox or an issue tracker.
+   - `continue = true` when each run builds on the one before, such as a
+     running log. Leave it out when each run stands alone.
+   - `host`: the machine that is to run it, as its `trex status` prints.
+     Write it always. Without it, every machine that shares the config
+     folder runs the routine.
+4. Run `trex routine list`. The routine must show `enabled`. `broken`
+   means a mistake in the file: `trex install` says which.
+5. Tell the user the name, the schedule, and the file. Offer one run now
+   with `trex routine run NAME`. Do not start it unasked: it starts an
+   agent that acts.
+
+The prompt is all that the run's agent knows. Nobody is there to answer
+it, and a run that asks a question stops and waits. So:
+
+- Say the whole task, with the names, paths, and links it needs. Do not
+  point at "the above" or at this conversation.
+- Say what to do when something is unclear or missing: the safe choice,
+  and to go on without asking.
+- Say what it may change and what it may not: read only, a branch and a
+  pull request, a comment, a message.
+- Say what to end with. The thread list shows only the agent's last
+  message, so ask for a short summary as the last thing it says: what it
+  found, what it did, and what needs the user.
+- Say what to do when there is nothing to do: one line that says so.
+
+### Change, check, or remove a routine
+
+- To change one, edit its file, then run `trex routine list` and check
+  that it is still `enabled`.
+- To see how the runs went, run `trex list --json` and read the threads
+  whose `routine` is its name: `state` and `last_message`. A run at `attn`
+  waits for the user.
+- `trex routine disable NAME` stops the scheduled runs and keeps the file.
+  `trex routine delete NAME` removes it. The threads of earlier runs stay.
+- `trex routine new NAME` and `edit NAME` open an editor for a person.
+  With no terminal they only print the file's path.
 
 ## Rules
 
