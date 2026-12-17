@@ -177,6 +177,107 @@ it, and a run that asks a question stops and waits. So:
 - `trex routine new NAME` and `edit NAME` open an editor for a person.
   With no terminal they only print the file's path.
 
+## Set trex up
+
+Do this when the user asks to install trex on a machine, or when
+`trex` is not found. trex needs macOS, Rex, git, and one agent at least:
+`claude`, `codex`, or `pi`. `gh` is needed only for pull requests.
+
+```sh
+git clone https://github.com/sethawright/trex ~/code/trex
+cd ~/code/trex && cargo build --release
+ln -s "$PWD/target/release/trex" ~/.local/bin/trex
+trex install     # the watcher, the routines' schedules, and this skill
+trex status      # the watcher runs; where the config and the state are
+```
+
+After the first `trex install`, trex keeps itself set up: each command
+restarts a watcher from an older build and gives changed routines their
+schedule. After a `git pull`, only `cargo build --release` is needed.
+Each machine that is to run threads needs trex.
+
+The config file is `~/.config/trex/config.toml`. Every part is optional:
+
+```toml
+project_dirs = ["~/work", "~/code"]   # where `-p NAME` looks for a repo
+scratch_dir = "~/scratch"             # where threads with no project work
+models = ["claude/MODEL", "codex"]    # the menu that a picker offers
+
+[defaults]
+workspace = "worktree"     # or "checkout"
+base = "main"              # left out: the remote's default branch
+model = "claude"           # agent, or agent/model
+
+[projects.NAME]            # the same three keys, for one project
+workspace = "checkout"
+
+[agents.claude]            # also [agents.codex] and [agents.pi]
+args = ["--permission-mode", "auto"]   # added to each start of the agent
+
+[linear]
+key_command = ["security", "find-generic-password", "-s", "trex-linear", "-w"]
+```
+
+- Check a change with `trex options -p PROJECT`, which prints what a new
+  thread there would get, and with `trex projects`.
+- `[agents.NAME] args` decide how much an agent does unasked, and whether
+  it has a browser. They are the user's choice: propose them, and write
+  them only when the user agrees. Never add a flag that turns all checks
+  off unless the user names it.
+- The Linear key is never written in the config file or in a command.
+  `key_command` is a command that prints it, from a keychain or a password
+  manager. The user stores the key themselves. `LINEAR_API_KEY` in the
+  environment is used first.
+- An agent that asks whether to trust a folder stops a thread at `attn`.
+  The user settles that once in each agent, for the folders that hold
+  worktrees and scratch threads: `~/worktrees` and the scratch folder.
+
+## Menus and keys in Rex
+
+trex has actions for the Rex app, in `rex/trex.lua` of its repo. The
+user's Rex config, `~/.config/rex/init.lua`, loads them:
+
+```lua
+local trex = dofile(os.getenv("HOME") .. "/code/trex/rex/trex.lua")
+trex.setup{ prefix = "ctrl+f", host = "studio" }
+```
+
+- `setup` defines the actions. Each is in Rex's command palette under
+  "Thread:", bound or not.
+- `prefix` binds the suggested keys behind that key. Leave it out to bind
+  none.
+- `host` is the machine for new threads and for routines, by its name in
+  `rex hosts`. Leave it out for the machine of the focused session.
+
+| Key after the prefix | Action | What it does |
+| --- | --- | --- |
+| `n` | `trex_new` | New thread: pick a project, type a name or a first message |
+| `o` | `trex_new_options` | New thread, and ask for machine, workspace, base, model |
+| `i` | `trex_new_issue` | New thread from an open Linear issue |
+| `t` | `trex_threads` | Go to a thread, those at attn first |
+| `a` `w` `s` | `trex_threads_attn`, `_working`, `_settled` | Go to a thread in that state. A settled one is reopened |
+| `d` | `trex_settle` | Settle the thread of the focused session |
+| `x` | `trex_delete` | Delete a settled thread. Asks again when work would be lost |
+| `r` | `trex_routines` | Routines: new, run now, edit, enable, disable, delete |
+
+To bind a key yourself, or another key: `rex.bind("ctrl+f>g",
+"trex_threads")`, after the `setup` line.
+
+When you change the user's Rex config:
+
+1. Run `rex keymap --json` first and look for the key. A new binding
+   takes the place of an old one with no warning, so a key that is in use
+   must not be given to trex unless the user says so.
+2. Make the change, then run `rex config reload`.
+3. Run `rex keymap --json` again: `diagnostics` must be empty, and the
+   key must show the action you meant.
+
+You cannot press the user's keys or see their menus. To do what a menu
+does, run the command: `trex new` for the new-thread menus, `trex list`
+for the lists, and the `trex routine` commands for the routines menu. To
+show the user a thread, tell them its name, or select its session with
+Rex if they ask.
+
 ## Rules
 
 - Use trex when the user asks for a thread, or for work to go on in the
