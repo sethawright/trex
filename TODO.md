@@ -218,8 +218,6 @@ decided, what is built, and what is left.
 
 - [ ] Codex and Pi in the browser: neither is tried in a thread. Pi needs
       remote debugging turned on in Chrome.
-- [ ] A routine that gets no browser, or fewer approvals, than a thread you
-      start yourself. Today the agent's arguments are the same for both.
 
 ## Open questions
 
