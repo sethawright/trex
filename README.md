@@ -49,7 +49,7 @@ plain terminal that you can type in.
 A thread record is one small JSON file in `~/.local/state/trex`. There is no
 server and no database.
 
-**Status: early.** trex starts Claude Code only; Codex and Pi are next. See
+**Status: early.** trex runs Claude Code, Codex, and Pi. See
 [TODO.md](TODO.md) for what is decided, what is built, and what is left.
 
 ## Install
@@ -75,6 +75,7 @@ trex new "fix the login redirect loop"   # named from the prompt
 trex new --name tidy-readme              # named by you; the agent waits
 trex new --project api "add a health check"
 trex new --no-project "what is a monad"  # no repo: a scratch folder
+trex new --model codex "add a health check"   # Codex; or pi, or agent/model
 trex new --issue ENG-123                 # from a Linear issue
 trex issues                              # your open Linear issues
 trex list

@@ -237,7 +237,6 @@ fn new(
         }
     };
     let settings = config.resolve(&project, flags)?;
-    settings.agent.check_supported()?;
     // A thread with no project has no repo, so no worktree and no branch.
     let worktree = repo.is_some() && settings.workspace == Workspace::Worktree;
 

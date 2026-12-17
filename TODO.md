@@ -145,6 +145,10 @@ decided, what is built, and what is left.
       pull request that appears or changes (`pr`). `trex notify` sends a
       test one. Rex shows one only from a terminal in a tab, so a `trex`
       tab opens without focus for a second.
+- [x] Codex and Pi: start, model, status, and resume. Both report their
+      status to Rex as Claude Code does, checked live. Pi takes a session ID
+      up front; a Codex conversation is found by its directory and start
+      time.
 
 ## To do
 
@@ -167,11 +171,10 @@ decided, what is built, and what is left.
 
 ### Agents
 
-- [ ] Codex: start, start with a prompt, resume, model flag
-- [ ] Pi: the same
-- [ ] Confirm live that Codex and Pi report status. So far this is seen only
-      in their code.
-- [ ] Confirm Claude Code comes up on the chosen model
+- [ ] Confirm that each agent comes up on the model that was chosen
+- [ ] Two Codex threads that share one main checkout cannot be told apart:
+      reopening either resumes the newest Codex conversation there
+- [ ] Name a thread with the thread's own agent when Claude Code is missing
 
 ### Rex keys and pickers
 
