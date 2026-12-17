@@ -1,0 +1,216 @@
+# trex: requirements and to-do
+
+trex puts T3 Code's thread model on Rex. A thread is one task with its own
+workspace, one agent conversation, and a state. This file records what was
+decided, what is built, and what is left.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| Project | A repo. Its name is the folder name of its main checkout. A thread may have none. |
+| Scratch thread | A thread with no project. It works in its own folder under `scratch_dir` and is filed under the name `scratch`. |
+| Thread | One task. It has a name, a project, a workspace, an agent, and a state. |
+| Workspace | Where a thread works: its own worktree and branch (`worktree`), or the main checkout (`checkout`). |
+| Agent | Claude Code, Codex, or Pi. One agent conversation per thread. |
+| Model | Written `agent/model`. The part after the first slash goes unchanged to the agent's `--model`. |
+| Session | The live Rex session of a thread. It exists only while the thread is not settled. |
+| State | Working, Attn, or Settled. |
+| Settle / Reopen | Settle closes the session and keeps everything else. Reopen rebuilds the session and resumes the conversation. |
+| Panel | An on-demand tab in a thread's session: `shell`, `files`, or `git`. |
+| Link | A thread's Linear issue and its pull request. |
+| Automation | A saved prompt with a schedule. Each firing is a run, and a run makes a thread. |
+| Host | The machine a thread lives on: its workspace, agent, and record are there. |
+| Local / remote | A local thread is on the machine in front of the user. A remote thread is on another Rex host. |
+
+## Decisions
+
+- **Host.** A thread can start on any Rex host: the machine in front of the
+  user (local) or another one (remote), as in T3. The host is a fourth setting
+  of a new thread, beside workspace, base, and model, with a default.
+- **trex knows only its own machine.** Each host has the binary, its own
+  thread store, and its own watcher. Reaching another host is Rex's job: the
+  Lua actions run `trex` on the chosen host and merge the lists, as the project
+  and worktree pickers already do.
+- **Automations belong to a host** and run there. One on a laptop does not run
+  while the laptop sleeps, so the mini is the usual place.
+- **States.** Working when the agent reports `working`. Attn when it reports
+  `blocked`, `done`, `idle`, or `error`. Settled when the user settles, when an
+  untouched automation run reports `done`, or when the thread's PR is merged or
+  closed. A message to a settled thread reopens it.
+- **Status source.** Rex's Program Status Protocol (OSC 7501), read from the
+  event stream. No per-agent hooks. Only the `agent` tab drives a thread's
+  state.
+- **Naming.** From a Linear issue: the branch is Linear's suggested branch
+  name, unchanged; the folder and session label are the part after the last
+  slash. Otherwise: a generated dashed slug with no type prefix, used for the
+  branch, folder, and label. A number is appended on a collision.
+- **Slug and title.** The slug is fixed at creation. The title is for people
+  and may change later.
+- **Paths.** Worktrees go in `~/worktrees/<project>/<slug>`. The session label
+  is `<project>/<slug>`. Thread records go in `~/.local/state/trex/threads/`.
+- **Projects.** `project_dirs` in the config lists the folders that hold
+  projects. A project is named by its folder, or given as a path. If the repo
+  is not on the host, trex refuses; it does not clone.
+- **Settle keeps the worktree and the branch.** Cleanup is a separate command.
+- **Sessions start small.** A new thread opens with only the `agent` tab.
+- **Active threads use Rex's own session switcher and sidebar.** trex has its
+  own list only for settled threads.
+- **Settings.** Workspace, base branch, and model are each resolved from the
+  first place that sets them: the pick or flag, the automation, the project's
+  config section, `[defaults]`, then built-in behaviour.
+- **Language.** Rust, one binary. The watcher is a subcommand, not a Lua
+  script. Rex Lua only binds keys and shows pickers.
+- **Left out.** Snooze, pinning, thread groups, per-turn diffs, side chats,
+  the Subagents and Device panels, webhooks, and a workflow engine.
+
+## Done
+
+- [x] Thread store: one JSON file per thread, written atomically
+- [x] `trex new`: worktree and branch, record, Rex session, agent in an `agent` tab
+- [x] Name from `--name`, or generated from the prompt by a small model, with a
+      fallback to the prompt's first words
+- [x] `trex settle`, by name or by the current directory
+- [x] `trex reopen`, resuming the Claude Code conversation; starts fresh when
+      the thread never got a message
+- [x] `trex list`, with `--json`
+- [x] Config file `~/.config/trex/config.toml` with `[defaults]` and
+      `[projects.<name>]`
+- [x] Flags `--workspace worktree|checkout`, `--base`, `--model`
+- [x] `project_dirs` and `--project NAME`; a missing project is refused
+- [x] Threads with no project: `--no-project`, in `scratch_dir`
+      (default `~/scratch`)
+- [x] Model stored on the thread and passed to Claude Code
+
+- [x] `trex watch`: reads `rex events --all --json` and sets thread states;
+      only the root status record of the thread's agent terminal counts
+- [x] The watcher reads current statuses when it starts, and starts the event
+      stream again when it ends
+- [x] The agent's last reported status is stored on the thread
+- [x] Resume is decided by whether the agent has a saved conversation, not by
+      a flag
+- [x] Config in the dotfiles (`~/dotfiles/trex/config.toml`), linked by
+      `setup_dotfiles.sh`
+- [x] `trex install`: a launchd job (`dev.trex.watch`) that keeps the
+      watcher running; `trex uninstall` removes it; `trex status` reports it
+
+## To do
+
+### Repo
+
+- [ ] First commit, and a GitHub remote
+- [ ] README
+- [ ] Install step in the dotfiles, like `scripts/setup-rex-plugins`, so that
+      every machine gets the binary
+
+### Watcher and states
+
+- [ ] Run `trex install` on every host, from the dotfiles install step
+- [ ] `trex install` copies the installing shell's whole PATH into the job.
+      Decide if it should keep only the folders that hold `rex` and `git`.
+- [ ] After a rebuild, the watcher runs the old binary until `trex install`
+      is run again. Make the build or the install step do that.
+- [ ] Store the agent's last message on the thread
+- [ ] New fields in the thread record need `#[serde(default)]`, so that a
+      running watcher from an older build can still read records
+- [ ] Decide what `trex list` shows for a thread whose session was closed by
+      hand
+
+### Agents
+
+- [ ] Codex: start, start with a prompt, resume, model flag
+- [ ] Pi: the same
+- [ ] Confirm live that Codex and Pi report status. So far this is seen only
+      in their code.
+- [ ] Confirm Claude Code comes up on the chosen model
+
+### Rex keys and pickers
+
+- [ ] Actions in the dotfiles Lua that call `trex` on the chosen host
+- [ ] Pick the project on creation, from `project_dirs` on the chosen host,
+      or "no project"
+- [ ] Pick the host on creation. Default: set in the config; suggested
+      fallback is the host of the focused session.
+- [ ] Merge threads from every connected host in the settled-thread picker,
+      and show the host beside each
+- [ ] Settle and the panel keys act on the host of the focused session
+- [ ] New thread: one box. A short name is used as given. A sentence is named
+      by trex and sent to the agent as its first message.
+- [ ] Find out if Rex's Lua has a free-text prompt. If not, ask in a small
+      floating pane.
+- [ ] Pick on creation: worktree or main checkout, base branch, model
+- [ ] `ask` list in the config: which settings new-thread asks about. The rest
+      use defaults.
+- [ ] A second key that asks about every setting
+- [ ] Model menu: a list in the config of the models to offer, across Claude
+      Code, Codex, and Pi
+- [ ] Picker of settled threads, to reopen one
+- [ ] Settle the current thread
+- [ ] Select the new session in the app after `trex new`
+- [ ] Suggested keys, behind the `ctrl+f` prefix: `t` settled threads, `n` new,
+      `i` new from a Linear issue, `s` settle, `g` git, `e` files, `enter` shell
+
+### Panels
+
+- [ ] `trex panel shell|files|git`: focus the tab, or create it in the workspace
+- [ ] `files` runs Neovim. `git` runs lazygit, which covers the diff and the PR.
+- [ ] Settle closes the panels with the session
+
+### Links
+
+- [ ] Linear API key from 1Password, read at run time; one GraphQL call
+- [ ] Find an issue ID such as `HAL-123` in a thread name and link it
+- [ ] New thread from a picker of the user's assigned Linear issues
+- [ ] Use Linear's suggested branch name for those threads
+- [ ] Store the issue ID, title, and URL on the thread
+- [ ] Give the agent the issue's title and description in its first message
+- [ ] Find the thread's PR by its branch with `gh`
+- [ ] `trex sync`: refresh links, and settle a thread whose PR is merged or
+      closed
+
+### Automations
+
+- [ ] Definitions in the config: name, schedule, project, prompt, and optional
+      workspace, base, and model
+- [ ] An automation uses the defaults unless it sets its own preferences
+- [ ] `trex` subcommand that writes a `launchd` job on its host for each one
+- [ ] A run opens a normal, visible thread with an interactive agent
+- [ ] A run settles itself when the agent reports `done` and the user has not
+      touched it. If the agent needs the user, the thread goes to Attn.
+- [ ] Keep the agent's last message on a settled run, to show in the picker
+- [ ] Destination: a new thread each run, or continue one thread
+- [ ] Run now, pause, resume
+
+### Browser access
+
+- [ ] Give every thread's agent access to the user's real Chrome and all of
+      its tabs
+- [ ] One route that works for Claude Code, Codex, and Pi
+- [ ] A local thread reaches Chrome on the same machine. A remote thread must
+      reach Chrome on the laptop from its host.
+- [ ] Decide: do automation runs get browser access? Suggested: off unless an
+      automation turns it on.
+
+### Cleanup
+
+- [ ] A command that removes a settled thread's worktree and branch
+- [ ] A command that deletes a thread record
+- [ ] Decide what cleanup does with a scratch thread's folder
+
+## Open questions
+
+
+- Which tool attaches to the running Chrome profile, and what Chrome needs to
+  allow it
+- Whether automation runs get browser access
+- Whether a fuller thread picker is wanted, with the Linear title and the
+  agent's last message, beside Rex's own switcher
+- Final keys
+
+## Later, if wanted
+
+- Scripts that run when a worktree is created (setup) or when a thread settles
+  (stop the dev server, clean up), as T3's `t3.json` has
+- Settle after a number of days with no activity
+- Refresh a thread's title from the agent's session name or terminal title
+- Open the thread's dev server or PR in the browser with `rex open`

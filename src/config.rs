@@ -1,0 +1,238 @@
+//! Settings for new threads. Each one is looked up in this order, and the
+//! first place that has it wins: the command line, the project's section of
+//! the config file, the file's `[defaults]`, then what trex does unasked.
+//!
+//! ```toml
+//! project_dirs = ["~/work", "~/code"]   # where `--project NAME` looks
+//! scratch_dir = "~/scratch"              # where threads with no project work
+//!
+//! [defaults]
+//! workspace = "worktree"            # or "checkout": the main checkout
+//! base = "master"                   # what a worktree's branch starts from
+//! model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
+//!
+//! [projects.dotfiles]
+//! workspace = "checkout"
+//! ```
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use anyhow::{bail, Context, Result};
+use clap::ValueEnum;
+use serde::Deserialize;
+
+use crate::agent::Agent;
+use crate::store;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Workspace {
+    /// Its own worktree and branch
+    Worktree,
+    /// The project's main checkout, on whatever branch it is on
+    Checkout,
+}
+
+/// One place's settings. A setting left out is None, and the next place is
+/// asked.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Settings {
+    pub workspace: Option<Workspace>,
+    pub base: Option<String>,
+    pub model: Option<String>,
+}
+
+/// The name of the project that threads with no project are filed under.
+pub const SCRATCH: &str = "scratch";
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    project_dirs: Vec<String>,
+    scratch_dir: Option<String>,
+    #[serde(default)]
+    defaults: Settings,
+    #[serde(default)]
+    projects: HashMap<String, Settings>,
+}
+
+/// The settings a new thread is made with.
+#[derive(Debug, PartialEq)]
+pub struct Resolved {
+    pub workspace: Workspace,
+    /// None: the remote's default branch.
+    pub base: Option<String>,
+    pub agent: Agent,
+    /// None: the agent's own default model.
+    pub model: Option<String>,
+}
+
+/// `TREX_CONFIG`, or `$XDG_CONFIG_HOME/trex/config.toml`, or
+/// `~/.config/trex/config.toml`.
+pub fn path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("TREX_CONFIG") {
+        return Ok(PathBuf::from(path));
+    }
+    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Ok(PathBuf::from(dir).join("trex/config.toml"));
+    }
+    Ok(store::home()?.join(".config/trex/config.toml"))
+}
+
+/// `~/x` is `x` in the home directory.
+fn expand(path: &str) -> Result<PathBuf> {
+    match path.strip_prefix("~/") {
+        Some(rest) => Ok(store::home()?.join(rest)),
+        None if path == "~" => store::home(),
+        None => Ok(PathBuf::from(path)),
+    }
+}
+
+impl Config {
+    /// Reads the config file. A missing file is an empty one.
+    pub fn load() -> Result<Config> {
+        let path = path()?;
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
+        };
+        toml::from_str(&text).with_context(|| format!("in {}", path.display()))
+    }
+
+    /// Settles every setting for a new thread in `project`. `flags` holds
+    /// what the command line gave.
+    pub fn resolve(&self, project: &str, flags: Settings) -> Result<Resolved> {
+        let project = self.projects.get(project).cloned().unwrap_or_default();
+        let layers = [flags, project, self.defaults.clone()];
+        let model = layers.iter().find_map(|l| l.model.clone());
+        let (agent, model) = match model {
+            Some(model) => parse_model(&model)?,
+            None => (Agent::Claude, None),
+        };
+        Ok(Resolved {
+            workspace: layers.iter().find_map(|l| l.workspace).unwrap_or(Workspace::Worktree),
+            base: layers.iter().find_map(|l| l.base.clone()),
+            agent,
+            model,
+        })
+    }
+
+    /// The folder of the project called `name`: the first of `project_dirs`
+    /// that holds a folder of that name. A project that is not on this
+    /// machine is an error; trex does not clone.
+    pub fn project_dir(&self, name: &str) -> Result<PathBuf> {
+        if self.project_dirs.is_empty() {
+            bail!("cannot look up the project {name:?}: set project_dirs in {}", path()?.display());
+        }
+        for dir in &self.project_dirs {
+            let candidate = expand(dir)?.join(name);
+            if candidate.is_dir() {
+                return Ok(candidate);
+            }
+        }
+        bail!("no project named {name:?} on this machine, in {}", self.project_dirs.join(", "))
+    }
+
+    /// Where threads with no project work, each in its own folder.
+    pub fn scratch_dir(&self) -> Result<PathBuf> {
+        match &self.scratch_dir {
+            Some(dir) => expand(dir),
+            None => Ok(store::home()?.join("scratch")),
+        }
+    }
+}
+
+/// Splits `claude/opus` into the agent and its model. `claude` alone is
+/// the agent with its own default model.
+fn parse_model(text: &str) -> Result<(Agent, Option<String>)> {
+    let (agent, model) = match text.split_once('/') {
+        Some((agent, model)) => (agent, Some(model)),
+        None => (text, None),
+    };
+    let Ok(agent) = Agent::from_str(agent, true) else {
+        bail!("the model {text:?} must start with claude, codex, or pi");
+    };
+    if model == Some("") {
+        bail!("the model {text:?} names no model after the slash");
+    }
+    Ok((agent, model.map(str::to_string)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = r#"
+        [defaults]
+        base = "master"
+        model = "claude/opus"
+
+        [projects.dotfiles]
+        workspace = "checkout"
+        model = "pi/some-provider/big-model"
+    "#;
+
+    fn resolve_from(text: &str, project: &str, flags: Settings) -> Result<Resolved> {
+        toml::from_str::<Config>(text)?.resolve(project, flags)
+    }
+
+    #[test]
+    fn projects_are_found_in_project_dirs() {
+        let dir = std::env::temp_dir().join(format!("trex-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("b/app")).unwrap();
+        std::fs::create_dir_all(dir.join("a")).unwrap();
+        let text = format!("project_dirs = [{:?}, {:?}]", dir.join("a"), dir.join("b"));
+        let config: Config = toml::from_str(&text).unwrap();
+        assert_eq!(config.project_dir("app").unwrap(), dir.join("b/app"));
+        assert!(config.project_dir("missing").is_err());
+        assert!(toml::from_str::<Config>("").unwrap().project_dir("app").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn with_no_file_trex_picks() {
+        let r = resolve_from("", "ctm", Settings::default()).unwrap();
+        assert_eq!(
+            r,
+            Resolved { workspace: Workspace::Worktree, base: None, agent: Agent::Claude, model: None }
+        );
+    }
+
+    #[test]
+    fn defaults_apply_to_every_project() {
+        let r = resolve_from(FILE, "ctm", Settings::default()).unwrap();
+        assert_eq!(r.workspace, Workspace::Worktree);
+        assert_eq!(r.base.as_deref(), Some("master"));
+        assert_eq!((r.agent, r.model.as_deref()), (Agent::Claude, Some("opus")));
+    }
+
+    #[test]
+    fn a_project_overrides_defaults() {
+        let r = resolve_from(FILE, "dotfiles", Settings::default()).unwrap();
+        assert_eq!(r.workspace, Workspace::Checkout);
+        assert_eq!(r.base.as_deref(), Some("master"));
+        // Only the first slash splits: a model name may hold more.
+        assert_eq!((r.agent, r.model.as_deref()), (Agent::Pi, Some("some-provider/big-model")));
+    }
+
+    #[test]
+    fn flags_override_everything() {
+        let flags = Settings {
+            workspace: Some(Workspace::Worktree),
+            base: Some("develop".into()),
+            model: Some("codex".into()),
+        };
+        let r = resolve_from(FILE, "dotfiles", flags).unwrap();
+        assert_eq!(r.workspace, Workspace::Worktree);
+        assert_eq!(r.base.as_deref(), Some("develop"));
+        assert_eq!((r.agent, r.model), (Agent::Codex, None));
+    }
+
+    #[test]
+    fn a_bad_model_is_an_error() {
+        assert!(resolve_from("", "ctm", Settings { model: Some("gpt/5".into()), ..Default::default() }).is_err());
+        assert!(resolve_from("", "ctm", Settings { model: Some("claude/".into()), ..Default::default() }).is_err());
+    }
+}
