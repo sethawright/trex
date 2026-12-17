@@ -99,8 +99,9 @@ decided, what is built, and what is left.
       `trex settle --session`, for the pickers
 - [x] Rex actions in the dotfiles (`rex/threads.lua`), in the command palette
       under "Thread:": New, New with Options, Reopen Settled, Settle. No keys
-      yet. Tested on one machine with stubbed prompts; a thread on another
-      machine is not tested.
+      yet. Tested with stubbed prompts on one machine, and from a laptop
+      against threads on another machine. Not yet run from the app itself:
+      the real palette, and the jump to the thread's session.
 - [x] New thread: one box; one word is the name, more is the first message
 - [x] New with Options asks for the machine, project, workspace, base, and
       model, each starting at its default
@@ -139,7 +140,8 @@ decided, what is built, and what is left.
 
 ### Rex keys and pickers
 
-- [ ] Test the actions from a laptop against a thread on another machine
+- [ ] Run each action from the command palette in the app, on the machine
+      itself and from a laptop
 - [ ] Bind the keys, once the actions behave
 - [ ] A default host in the config. Today "New" uses the machine of the
       focused session.
