@@ -87,6 +87,15 @@ trex clean                               # delete every thread whose PR is merge
 trex status
 ```
 
+### Names
+
+A thread and its Rex session have one name: `project/name`. To rename a
+thread, rename its session in Rex. The thread takes what you typed as its
+title, and the session's name becomes `project/` and the dashed form of it:
+`Fix the login bug` in the project `api` gives `api/fix-the-login-bug`. A
+thread made with no name is called `untitled` until you rename it. The
+branch and the folder keep the names they were made with.
+
 ## Keys in Rex
 
 The commands above are all you need, but trex is meant to be driven from Rex

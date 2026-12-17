@@ -788,6 +788,45 @@ fn status() -> Result<()> {
     Ok(())
 }
 
+/// A thread and its session have one name. When you rename the session in
+/// Rex, the thread takes the name: its title is what you typed, and its ID
+/// is the dashed form of it, which the session's label is then set to. The
+/// branch and the folder keep the names they were made with.
+pub fn follow_label(mut thread: Thread, label: &str) -> Result<()> {
+    if label == thread.id() {
+        return Ok(());
+    }
+    let Some(session) = thread.rex_session.clone() else {
+        return Ok(());
+    };
+    // The project part is not yours to change: `api/new name` and
+    // `new name` say the same.
+    let typed = label.strip_prefix(&format!("{}/", thread.project)).unwrap_or(label).trim();
+    let slug = name::slugify(typed);
+    if slug.is_empty() {
+        // Nothing to name a thread with. The session gets its name back.
+        return rex::rename_session(&session, &thread.id());
+    }
+    if slug != thread.slug {
+        let mut unique = slug.clone();
+        let mut n = 2;
+        while store::exists(&thread.project, &unique)? {
+            unique = format!("{slug}-{n}");
+            n += 1;
+        }
+        let old = thread.clone();
+        thread.slug = unique;
+        thread.title = typed.to_string();
+        store::save(&mut thread)?;
+        store::delete(&old)?;
+        println!("{}\trenamed\t{}", old.id(), thread.id());
+    }
+    if label != thread.id() {
+        rex::rename_session(&session, &thread.id())?;
+    }
+    Ok(())
+}
+
 pub fn settle(mut thread: Thread) -> Result<()> {
     let session = live_session(&thread)?.map(str::to_string);
     thread.state = State::Settled;

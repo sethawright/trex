@@ -65,6 +65,20 @@ pub fn submit(session_id: &str, block_id: &str, text: &str) -> Result<()> {
     rex(&["send-key", "-s", session_id, "-b", block_id, "enter"]).map(|_| ())
 }
 
+/// The label of each session, by session ID.
+pub fn session_labels() -> Result<std::collections::HashMap<String, String>> {
+    let reply: Value = serde_json::from_str(&rex(&["ls", "--json"])?).context("rex ls did not print JSON")?;
+    let sessions = reply.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(sessions
+        .iter()
+        .filter_map(|s| Some((s.get("session_id")?.as_str()?.to_string(), s.get("label")?.as_str()?.to_string())))
+        .collect())
+}
+
+pub fn rename_session(session_id: &str, label: &str) -> Result<()> {
+    rex(&["session", "rename", session_id, label]).map(|_| ())
+}
+
 pub fn kill_session(session_id: &str) -> Result<()> {
     rex(&["kill", session_id]).map(|_| ())
 }

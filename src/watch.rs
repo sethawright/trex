@@ -42,6 +42,15 @@ pub fn run() -> Result<()> {
 /// Reads the current status of every open thread, for what was reported
 /// while no watcher ran.
 fn catch_up() -> Result<()> {
+    // A session that was renamed while no watcher ran.
+    let labels = rex::session_labels().unwrap_or_default();
+    for thread in store::all()? {
+        if let Some(label) = thread.rex_session.as_ref().and_then(|session| labels.get(session)) {
+            if let Err(err) = crate::follow_label(thread.clone(), label) {
+                eprintln!("trex watch: {err:#}");
+            }
+        }
+    }
     for mut thread in store::all()? {
         let (Some(session), Some(block)) = (thread.rex_session.clone(), thread.agent_block.clone()) else {
             continue;
@@ -89,6 +98,16 @@ fn follow() -> Result<()> {
 }
 
 fn handle(event: &Value) -> Result<()> {
+    // You renamed a session: its thread takes the name.
+    if event["type"] == "session_event" && event["payload"]["event"]["type"] == "session_label_changed" {
+        let session = event["payload"]["session_id"].as_str().unwrap_or("");
+        let label = event["payload"]["event"]["payload"]["label"].as_str().unwrap_or("");
+        let thread = store::all()?.into_iter().find(|t| t.rex_session.as_deref() == Some(session));
+        return match thread {
+            Some(thread) if !label.is_empty() => crate::follow_label(thread, label),
+            _ => Ok(()),
+        };
+    }
     if event["type"] != "session_event" || event["payload"]["event"]["type"] != "block_event" {
         return Ok(());
     }

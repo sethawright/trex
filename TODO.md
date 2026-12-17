@@ -156,6 +156,8 @@ decided, what is built, and what is left.
       agent's saved conversation, and shown in the thread pickers
 - [x] A run that you write to stays open: the saved conversation has more
       prompts than the run sent
+- [x] A thread takes its session's name: rename the session in Rex, and the
+      thread's title and ID follow. The branch and the folder do not.
 
 ## To do
 
@@ -219,9 +221,6 @@ decided, what is built, and what is left.
       routine turns it on.
 
 ## Open questions
-
-- Rename an untitled thread once it has a first message, as T3 does. The
-  slug names the branch and the folder, so only the title can change.
 
 - Which tool attaches to the running Chrome profile, and what Chrome needs to
   allow it
