@@ -96,7 +96,10 @@ pub fn changes(worktree: &Path) -> Result<Vec<String>> {
 /// was pushed, merged, or never used.
 pub fn unpushed(repo: &Path, branch: &str) -> Result<usize> {
     let others = format!("--exclude={branch}");
-    let count = git(repo, &["rev-list", "--count", branch, "--not", "--remotes", &others, "--branches"])?;
+    // The full ref name and the closing "--": a branch can share its name
+    // with a file or a folder.
+    let full = format!("refs/heads/{branch}");
+    let count = git(repo, &["rev-list", "--count", &full, "--not", "--remotes", &others, "--branches", "--"])?;
     count.parse().with_context(|| format!("git counted {count:?} commits"))
 }
 
