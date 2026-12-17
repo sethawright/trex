@@ -95,6 +95,19 @@ local function hosts(ctx)
   return list
 end
 
+-- The machine that a new thread and the routines menu use: the `host` given
+-- to setup, when this app knows a machine by that name. Otherwise the
+-- machine of the focused session.
+local function default_host(ctx)
+  local list = hosts(ctx)
+  for _, host in ipairs(list) do
+    if T.host ~= nil and host.name == T.host then
+      return host
+    end
+  end
+  return list[1]
+end
+
 -- Calls `method` on the server of `host`.
 local function api(ctx, host, method, args)
   if host.server == ctx.server then
@@ -218,6 +231,14 @@ T.fields = fields
 
 local function pick_host(ctx)
   local list = hosts(ctx)
+  -- The default machine first.
+  local first = default_host(ctx)
+  for i, host in ipairs(list) do
+    if host == first or host.key == first.key then
+      table.insert(list, 1, table.remove(list, i))
+      break
+    end
+  end
   if #list == 1 then
     return list[1]
   end
@@ -427,7 +448,7 @@ end
 -- Starts a thread. With `ask_all`, every setting is asked for; without, the
 -- thread is on the machine of the focused session with the config's defaults.
 function T.new(ctx, ask_all)
-  local host = ask_all and pick_host(ctx) or hosts(ctx)[1]
+  local host = ask_all and pick_host(ctx) or default_host(ctx)
   if host == nil then
     return
   end
@@ -482,7 +503,7 @@ end
 -- focused session. The thread gets the issue's branch name, and the agent
 -- starts on the issue's title and description.
 function T.new_from_issue(ctx)
-  local host = hosts(ctx)[1]
+  local host = default_host(ctx)
   local items = {}
   for _, line in ipairs(trex(ctx, host, { "issues", "--porcelain" }, 30)) do
     local f = fields(line)
@@ -576,27 +597,11 @@ function T.pick(ctx, only)
 end
 
 -- Settles the thread of the focused session.
--- Opens a tab in the focused session that runs trex on a routine's
--- file: `new` makes the file from a template first, and both open it in
--- your editor. The tab closes when you quit the editor, and trex schedules
--- the routine then. The tab's command runs through your login shell.
-local function edit_routine(what, name)
-  local made, err = rex.session.new_window{
-    window_label = "routine",
-    layout = rex.layout.block{
-      flavor = SHELL,
-      options = { command = { "trex", "routine", what, name } },
-    },
-  }
-  if made == nil then
-    error(err, 0)
-  end
-end
-
 -- The routines menu: make one, or pick one to run now, edit, enable,
--- disable, or delete. It is about the machine of the focused session.
+-- disable, or delete, on the default machine. New and edit open the file
+-- in your editor, in a session of its own that closes when you quit.
 function T.routines(ctx)
-  local host = hosts(ctx)[1]
+  local host = default_host(ctx)
   local items, state = {
     { id = "+new", title = "New routine…", subtitle = "a file from a template, in your editor", icon = "plus" },
   }, {}
@@ -620,7 +625,8 @@ function T.routines(ctx)
     if name == nil or name == "" then
       return
     end
-    return edit_routine("new", name)
+    local lines = trex(ctx, host, { "routine", "new", name, "--open" }, 30)
+    return show(ctx, host, lines[#lines])
   end
   local actions = {
     { id = "run", title = "Run now", subtitle = "Start a run and go to its thread" },
@@ -637,7 +643,8 @@ function T.routines(ctx)
     return
   end
   if what == "edit" then
-    return edit_routine("edit", name)
+    local lines = trex(ctx, host, { "routine", "edit", name, "--open" }, 30)
+    return show(ctx, host, lines[#lines])
   end
   if what == "delete" then
     local sure = rex.ui.pick{
@@ -726,8 +733,12 @@ T.keys = {
 
 -- Defines the actions. `opts` is optional:
 --   prefix  a key, such as "ctrl+f": bind the suggested keys behind it
+--   host    the machine for new threads and routines: a name from
+--           `rex hosts`. Left out, or on that machine itself, it is the
+--           machine of the focused session
 function T.setup(opts)
   opts = opts or {}
+  T.host = opts.host
   rex.action{
     name = "trex_new",
     title = "Thread: New…",

@@ -148,10 +148,19 @@ enum RoutineCmd {
     New {
         /// Lowercase letters, digits, and dashes
         name: String,
+        /// Open the editor in a Rex session of its own, and print the
+        /// session: for a caller that has no terminal
+        #[arg(long)]
+        open: bool,
     },
     /// Open a routine's file in your editor, and schedule it again when
     /// you quit
-    Edit { name: String },
+    Edit {
+        name: String,
+        /// As for new
+        #[arg(long)]
+        open: bool,
+    },
     /// Delete a routine's file and its schedule. Its threads stay
     Delete { name: String },
     /// Start a run now
@@ -189,8 +198,10 @@ fn run(cli: Cli) -> Result<()> {
             RoutineCmd::Disable { name } => routine_pause(&name, true),
             RoutineCmd::Enable { name } => routine_pause(&name, false),
             RoutineCmd::Delete { name } => routine_delete(&name),
-            RoutineCmd::New { name } => routine_new(&name),
-            RoutineCmd::Edit { name } => routine_edit(&name, None),
+            RoutineCmd::New { name, open: true } => routine_open("new", &name),
+            RoutineCmd::Edit { name, open: true } => routine_open("edit", &name),
+            RoutineCmd::New { name, open: false } => routine_new(&name),
+            RoutineCmd::Edit { name, open: false } => routine_edit(&name, None),
         },
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
@@ -288,6 +299,28 @@ fn routine_check(name: &str) -> Result<routine::Routine> {
     };
     config.resolve(&project, routine.settings.clone())?;
     Ok(routine)
+}
+
+/// Runs `trex routine new` or `edit` in a Rex session of its own on this
+/// machine, where the editor has a terminal. Prints the session as `trex
+/// new` prints a thread's. The session closes when the editor is quit.
+fn routine_open(what: &str, name: &str) -> Result<()> {
+    routine::check_name(name)?;
+    // Said here: the session would close on these before they were read.
+    match (what, routine::file(name)?.exists()) {
+        ("new", true) => bail!("there is already a routine called {name:?}"),
+        ("edit", false) => bail!("there is no routine called {name:?}"),
+        _ => {}
+    }
+    let trex = std::env::current_exe().context("cannot find the trex program")?;
+    let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
+    let dir = routine::dir()?;
+    std::fs::create_dir_all(&dir)?;
+    let label = format!("routine/{name}");
+    let command = [trex, "routine".to_string(), what.to_string(), name.to_string()];
+    let session = rex::new_session(&label, "routine", &dir, &command)?;
+    println!("{label}\t{}\t{}", dir.display(), session.session_id);
+    Ok(())
 }
 
 /// Makes a routine's file from the template, then opens it.
