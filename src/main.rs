@@ -69,6 +69,9 @@ enum Cmd {
     Sync,
     /// List threads: attn, then working, then settled
     List {
+        /// Only threads in these states [default: every state]
+        #[arg(value_enum)]
+        states: Vec<State>,
         #[arg(long)]
         json: bool,
         /// One thread a line for scripts: state, ID, agent, title, issue,
@@ -126,7 +129,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
-        Cmd::List { json, porcelain } => list(json, porcelain),
+        Cmd::List { states, json, porcelain } => list(&states, json, porcelain),
         Cmd::Projects => projects(),
         Cmd::Options { project } => options(project),
         Cmd::Settle { thread, session } => match session {
@@ -423,8 +426,11 @@ fn print_opened(thread: &Thread) {
     );
 }
 
-fn list(json: bool, porcelain: bool) -> Result<()> {
-    let threads = store::all()?;
+fn list(states: &[State], json: bool, porcelain: bool) -> Result<()> {
+    let mut threads = store::all()?;
+    if !states.is_empty() {
+        threads.retain(|t| states.contains(&t.state));
+    }
     if porcelain {
         for t in &threads {
             let issue = t.issue.as_ref().map(|i| i.id.as_str()).unwrap_or_default();

@@ -128,6 +128,8 @@ decided, what is built, and what is left.
       merged or closed. The watcher runs it every 10 minutes. Tested with a
       stand-in `gh`.
 - [x] `trex list` and the thread picker show the issue and the pull request
+- [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
+      `a`, `w`, `d` (done) for a picker of each
 
 ## To do
 
