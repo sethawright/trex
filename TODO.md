@@ -164,6 +164,9 @@ decided, what is built, and what is left.
 - [x] `[agents.NAME] args`: arguments added to each start of an agent, for
       approvals and the browser. Claude Code with `--chrome` reaches Chrome
       from a thread, checked live.
+- [x] A skill for agents: `trex install` puts it in the agents' skills
+      folders, and `trex skill show` prints the guide, which is part of the
+      program.
 
 ## To do
 

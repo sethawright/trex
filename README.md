@@ -238,6 +238,21 @@ Each agent reaches Chrome its own way, and trex only passes the flag:
 
 These arguments go to every thread of the agent, the runs of routines too.
 
+### The skill for agents
+
+`trex install` puts a skill named `trex` in the skills folders of Claude
+Code (`~/.claude/skills`) and of Codex, Pi, and others (`~/.agents/skills`).
+It tells an agent to run `trex skill show`, which prints a guide to the
+commands of the installed version: how to start a thread, follow it, settle
+it, and write a routine. So you can ask any agent to "start a thread for
+this" or "make a routine that does that every morning".
+
+```sh
+trex skill show      # the guide
+trex skill status    # where the skill is installed
+trex skill remove
+```
+
 ### Routines
 
 A routine starts a thread by itself on a schedule. Each one is a file,

@@ -9,6 +9,7 @@ mod install;
 mod linear;
 mod name;
 mod rex;
+mod skill;
 mod store;
 mod watch;
 
@@ -123,10 +124,15 @@ enum Cmd {
         #[command(subcommand)]
         command: RoutineCmd,
     },
-    /// Set this machine up: keep the watcher running in the background, and
-    /// give each routine its schedule. Run it again after you change an
-    /// routine
+    /// Set this machine up: keep the watcher running in the background,
+    /// give each routine its schedule, and give the agents the trex skill.
+    /// Run it again after you change a routine
     Install,
+    /// The guide that teaches a coding agent to use trex
+    Skill {
+        #[command(subcommand)]
+        command: SkillCmd,
+    },
     /// Stop the watcher and remove its background job; threads and config stay
     Uninstall,
     /// Show whether the watcher runs, and where trex keeps its files
@@ -136,6 +142,19 @@ enum Cmd {
     /// Run a thread's agent in this terminal, then leave a shell (trex starts this itself)
     #[command(hide = true)]
     Agent { thread: String },
+}
+
+#[derive(Subcommand)]
+enum SkillCmd {
+    /// Print the guide
+    Show,
+    /// Put the skill in the skills folders of Claude Code, Codex, and Pi.
+    /// `trex install` does this too
+    Setup,
+    /// Remove the skill from those folders
+    Remove,
+    /// Say where the skill is installed
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -214,8 +233,20 @@ fn run(cli: Cli) -> Result<()> {
             None => settle(store::find(thread.as_deref())?),
         },
         Cmd::Reopen { thread } => reopen(thread.as_deref()),
-        Cmd::Install => install::install(),
-        Cmd::Uninstall => install::uninstall(),
+        Cmd::Install => {
+            install::install()?;
+            skill::setup()
+        }
+        Cmd::Uninstall => {
+            install::uninstall()?;
+            skill::remove()
+        }
+        Cmd::Skill { command } => match command {
+            SkillCmd::Show => skill::show(),
+            SkillCmd::Setup => skill::setup(),
+            SkillCmd::Remove => skill::remove(),
+            SkillCmd::Status => skill::status(),
+        },
         Cmd::Status => status(),
         Cmd::Watch => watch::run(),
         Cmd::Agent { thread } => run_agent(&thread),
