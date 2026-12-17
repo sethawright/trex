@@ -60,9 +60,11 @@ pub fn session_exists(session_id: &str) -> Result<bool> {
 }
 
 /// Shows a notification in the Rex apps connected to this server. A
-/// terminal that is in no window asks for it, the way any program in a
-/// terminal can, so Rex's own notification settings decide how it appears.
-/// `session` is where that terminal runs: the thread's, or any other.
+/// terminal asks for it, the way any program in a terminal can, so Rex's
+/// own notification settings decide how it appears. Rex shows one only from
+/// a terminal that is in a window, so the terminal gets a tab of its own,
+/// which is not focused and closes after a moment. `session` is where
+/// that tab opens: the thread's, or any other.
 pub fn notify(session: Option<&str>, title: &str, body: &str) -> Result<()> {
     let session = match session {
         Some(id) => id.to_string(),
@@ -82,14 +84,17 @@ pub fn notify(session: Option<&str>, title: &str, body: &str) -> Result<()> {
     let (title, body) = (clean(title, true), clean(body, false));
     let args = serde_json::json!({
         "session_id": session,
-        "flavor": "com.superlogical.terminal.shell",
-        "label": "trex-notify",
-        "options": {
-            "shell": "none",
-            "command": ["sh", "-c", "printf '\\033]777;notify;%s;%s\\007' \"$1\" \"$2\"; sleep 1", "sh", title, body],
-        },
+        "focus": false,
+        "window_label": "trex",
+        "layout": { "block": {
+            "flavor": "com.superlogical.terminal.shell",
+            "options": {
+                "shell": "none",
+                "command": ["sh", "-c", "printf '\\033]777;notify;%s;%s\\007' \"$1\" \"$2\"; sleep 1", "sh", title, body],
+            },
+        } },
     });
-    rex(&["api", "call", "session.new_block", &args.to_string()]).map(|_| ())
+    rex(&["api", "call", "session.new_window", &args.to_string()]).map(|_| ())
 }
 
 pub fn kill_session(session_id: &str) -> Result<()> {

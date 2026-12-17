@@ -143,8 +143,8 @@ decided, what is built, and what is left.
 - [x] Notifications through Rex, with a `[notify]` preference: an agent
       that stops (`attn`), a thread that trex settles (`settled`), and a
       pull request that appears or changes (`pr`). `trex notify` sends a
-      test one. Rex receives them; how the app shows one that comes from a
-      terminal in no window is not yet confirmed by eye.
+      test one. Rex shows one only from a terminal in a tab, so a `trex`
+      tab opens without focus for a second.
 
 ## To do
 
@@ -215,6 +215,10 @@ decided, what is built, and what is left.
       automation turns it on.
 
 ## Open questions
+
+- Notifications as Rex's own in-app notice, like "Config reloaded". Rex
+  1.0.1 has no call that shows one: its API, its client actions, and the app
+  itself offer only `client.notice.dismiss`. Ask Superlogical for one.
 
 
 - Which tool attaches to the running Chrome profile, and what Chrome needs to

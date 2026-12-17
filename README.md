@@ -214,6 +214,9 @@ each kind off. A change takes effect at once, with no restart.
 
 A notification is sent as a terminal notification, so Rex shows it only
 while "Terminal notifications" is on in Rex's Settings > Notifications.
+Rex shows one only from a terminal in a tab, so a tab named `trex` opens
+without focus for a second and closes. Rex has no way yet for a program to
+show its own in-app notice, the kind that says "Config reloaded".
 `trex notify` sends a test one.
 
 Rex also notifies by itself when a program in a tab finishes or is blocked,
