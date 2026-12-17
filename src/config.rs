@@ -28,6 +28,7 @@ use clap::ValueEnum;
 use serde::Deserialize;
 
 use crate::agent::Agent;
+use crate::automation::Automation;
 use crate::store;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ValueEnum)]
@@ -65,6 +66,8 @@ pub struct Config {
     projects: HashMap<String, Settings>,
     #[serde(default)]
     pub linear: Linear,
+    #[serde(default)]
+    automations: std::collections::BTreeMap<String, Automation>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -120,6 +123,15 @@ impl Config {
 
     /// Settles every setting for a new thread in `project`. `flags` holds
     /// what the command line gave.
+    /// The automations, in the order of their names.
+    pub fn automations(&self) -> impl Iterator<Item = (&String, &Automation)> {
+        self.automations.iter()
+    }
+
+    pub fn automation(&self, name: &str) -> Result<&Automation> {
+        self.automations.get(name).with_context(|| format!("the config has no automation called {name:?}"))
+    }
+
     pub fn resolve(&self, project: &str, flags: Settings) -> Result<Resolved> {
         let project = self.projects.get(project).cloned().unwrap_or_default();
         let layers = [flags, project, self.defaults.clone()];

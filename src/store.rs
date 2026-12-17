@@ -104,6 +104,13 @@ pub struct Thread {
     /// The pull request of the thread's branch, as last looked up.
     #[serde(default)]
     pub pr: Option<PullRequest>,
+    /// The automation that started the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<String>,
+    /// True for an automation's run until its agent asks for you or stops
+    /// in an error. While true, the run settles when the agent finishes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unattended: bool,
     pub created_at: String,
     pub updated_at: String,
     /// Fields this build does not know. A newer trex wrote them, and an

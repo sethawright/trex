@@ -1,18 +1,17 @@
-//! `trex install`: what a machine needs beyond the binary. Today that is
-//! one launchd job, which keeps `trex watch` running.
+//! `trex install`: what a machine needs beyond the binary. That is launchd
+//! jobs: one keeps `trex watch` running, and each automation has one that
+//! runs it on its schedule.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
+use crate::automation;
+use crate::config::Config;
 use crate::store;
 
 const LABEL: &str = "dev.trex.watch";
-
-fn plist_path() -> Result<PathBuf> {
-    Ok(store::home()?.join("Library/LaunchAgents").join(format!("{LABEL}.plist")))
-}
 
 pub fn log_path() -> Result<PathBuf> {
     Ok(store::state_dir()?.join("watch.log"))
@@ -32,10 +31,11 @@ fn xml(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// The job's definition. launchd starts programs with a short PATH that
-/// has no rex in it, so the job gets the PATH of the shell that installs
-/// it.
-fn plist(trex: &Path, path_var: &str, log: &Path) -> String {
+/// A job's definition. launchd starts programs with a short PATH that has
+/// no rex in it, so the job gets the PATH of the shell that installs it.
+/// `when` holds the keys that say when it runs.
+fn plist(label: &str, trex: &Path, args: &[&str], when: &str, path_var: &str, log: &Path) -> String {
+    let args: String = args.iter().map(|arg| format!("    <string>{}</string>\n", xml(arg))).collect();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,29 +46,103 @@ fn plist(trex: &Path, path_var: &str, log: &Path) -> String {
   <key>ProgramArguments</key>
   <array>
     <string>{trex}</string>
-    <string>watch</string>
-  </array>
+{args}  </array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
     <string>{path_var}</string>
   </dict>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>StandardOutPath</key>
+{when}  <key>StandardOutPath</key>
   <string>{log}</string>
   <key>StandardErrorPath</key>
   <string>{log}</string>
 </dict>
 </plist>
 "#,
-        label = LABEL,
+        label = xml(label),
         trex = xml(&trex.to_string_lossy()),
         path_var = xml(path_var),
         log = xml(&log.to_string_lossy()),
     )
+}
+
+/// The watcher starts at login and is started again when it stops.
+const ALWAYS: &str = "  <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <true/>\n";
+
+/// The start of an automation job's name. The automation's name follows.
+const AUTO: &str = "dev.trex.auto.";
+
+fn job_file(label: &str) -> Result<PathBuf> {
+    Ok(store::home()?.join("Library/LaunchAgents").join(format!("{label}.plist")))
+}
+
+/// Writes a job's file and loads it, in place of the one loaded before.
+fn load(label: &str, text: &str) -> Result<PathBuf> {
+    let file = job_file(label)?;
+    std::fs::create_dir_all(file.parent().expect("the job file has a folder"))?;
+    std::fs::write(&file, text).with_context(|| format!("cannot write {}", file.display()))?;
+    let domain = domain()?;
+    // Unloading a job that is not loaded is an error to ignore.
+    let _ = launchctl(&["bootout", &format!("{domain}/{label}")])?;
+    let out = launchctl(&["bootstrap", &domain, &file.to_string_lossy()])?;
+    if !out.status.success() {
+        bail!("launchctl bootstrap {label}: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(file)
+}
+
+/// Unloads a job and removes its file. False when it had none.
+fn unload(label: &str) -> Result<bool> {
+    let _ = launchctl(&["bootout", &format!("{}/{label}", domain()?)])?;
+    let file = job_file(label)?;
+    match std::fs::remove_file(&file) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err).with_context(|| format!("cannot remove {}", file.display())),
+    }
+}
+
+/// The automations that have a job on this machine, by name.
+pub fn automation_jobs() -> Result<Vec<String>> {
+    let dir = store::home()?.join("Library/LaunchAgents");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(Vec::new());
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_prefix(AUTO)?.strip_suffix(".plist").map(str::to_string))
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+pub fn automations_log() -> Result<PathBuf> {
+    Ok(store::state_dir()?.join("automations.log"))
+}
+
+/// Gives each automation of the config that runs on this machine a job,
+/// and removes the job of one that the config no longer has.
+fn install_automations(trex: &Path, path_var: &str) -> Result<()> {
+    let config = Config::load()?;
+    let log = automations_log()?;
+    let mut wanted = Vec::new();
+    for (name, automation) in config.automations() {
+        automation::check_name(name)?;
+        let schedule = automation::parse_schedule(&automation.schedule).with_context(|| format!("automation {name}"))?;
+        if !automation.runs_here() {
+            continue;
+        }
+        let args = ["automation", "run", name, "--scheduled"];
+        load(&format!("{AUTO}{name}"), &plist(&format!("{AUTO}{name}"), trex, &args, &schedule.launchd(), path_var, &log))?;
+        println!("automation installed: {name}, {}", automation.schedule);
+        wanted.push(name.clone());
+    }
+    for name in automation_jobs()? {
+        if !wanted.contains(&name) && unload(&format!("{AUTO}{name}"))? {
+            println!("automation removed: {name}");
+        }
+    }
+    Ok(())
 }
 
 fn on_path(program: &str) -> bool {
@@ -92,39 +166,30 @@ pub fn install() -> Result<()> {
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let log = log_path()?;
     std::fs::create_dir_all(log.parent().expect("the log has a folder"))?;
-    let plist_file = plist_path()?;
-    std::fs::create_dir_all(plist_file.parent().expect("the job file has a folder"))?;
     let path_var = std::env::var("PATH").unwrap_or_default();
-    std::fs::write(&plist_file, plist(&trex, &path_var, &log))
-        .with_context(|| format!("cannot write {}", plist_file.display()))?;
-
-    let domain = domain()?;
-    // Unloading a job that is not loaded is an error to ignore.
-    let _ = launchctl(&["bootout", &format!("{domain}/{LABEL}")])?;
-    let out = launchctl(&["bootstrap", &domain, &plist_file.to_string_lossy()])?;
-    if !out.status.success() {
-        bail!("launchctl bootstrap: {}", String::from_utf8_lossy(&out.stderr).trim());
-    }
-    println!("watcher installed: {}", plist_file.display());
+    let file = load(LABEL, &plist(LABEL, &trex, &["watch"], ALWAYS, &path_var, &log))?;
+    println!("watcher installed: {}", file.display());
     println!("log: {}", log.display());
-    Ok(())
+    install_automations(&trex, &path_var)
 }
 
-/// Stops the watcher and removes its job. Threads and config stay.
+/// Stops the watcher and removes every job. Threads and config stay.
 pub fn uninstall() -> Result<()> {
-    let _ = launchctl(&["bootout", &format!("{}/{LABEL}", domain()?)])?;
-    let plist_file = plist_path()?;
-    match std::fs::remove_file(&plist_file) {
-        Ok(()) => println!("watcher removed: {}", plist_file.display()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => println!("the watcher was not installed"),
-        Err(err) => return Err(err).with_context(|| format!("cannot remove {}", plist_file.display())),
+    for name in automation_jobs()? {
+        unload(&format!("{AUTO}{name}"))?;
+        println!("automation removed: {name}");
+    }
+    if unload(LABEL)? {
+        println!("watcher removed: {}", job_file(LABEL)?.display());
+    } else {
+        println!("the watcher was not installed");
     }
     Ok(())
 }
 
 /// One line on whether the watcher runs, for `trex status`.
 pub fn status() -> Result<String> {
-    if !plist_path()?.exists() {
+    if !job_file(LABEL)?.exists() {
         return Ok("watcher: not installed; run trex install".to_string());
     }
     let out = launchctl(&["print", &format!("{}/{LABEL}", domain()?)])?;
@@ -142,7 +207,7 @@ mod tests {
 
     #[test]
     fn the_job_runs_trex_watch_with_the_given_path() {
-        let text = plist(Path::new("/opt/a&b/trex"), "/x/bin:/usr/bin", Path::new("/tmp/watch.log"));
+        let text = plist(LABEL, Path::new("/opt/a&b/trex"), &["watch"], ALWAYS, "/x/bin:/usr/bin", Path::new("/tmp/watch.log"));
         assert!(text.contains("<string>/opt/a&amp;b/trex</string>\n    <string>watch</string>"));
         assert!(text.contains("<string>/x/bin:/usr/bin</string>"));
         assert!(text.contains("<key>KeepAlive</key>\n  <true/>"));

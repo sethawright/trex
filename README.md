@@ -203,6 +203,43 @@ workspace = "checkout"
 key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
 
+### Automations
+
+An automation starts a thread by itself on a schedule.
+
+```toml
+[automations.triage]
+schedule = "weekdays 09:00"
+prompt = "Look over the open pull requests and say what needs me."
+project = "api"                     # left out: a thread with no project
+model = "claude/claude-opus-5-5"    # workspace, base, and model are optional;
+                                    # each one left out comes from the defaults
+host = "studio"                     # left out: every machine with this config
+```
+
+A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
+`daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.
+
+Run `trex install` after you add, change, or remove an automation. It gives
+each one a launchd job on the machine and removes the jobs of those that are
+gone. If the config is on more than one machine, give an automation a
+`host`, or each machine runs it. `trex status` prints the machine's name.
+
+```sh
+trex automation list           # name, schedule, project, on or paused, last run
+trex automation run triage     # start a run now
+trex automation pause triage   # skip the scheduled runs on this machine
+trex automation resume triage
+```
+
+A run is a normal thread, named after the automation and the day, such as
+`api/triage-1217`, with an interactive agent in a Rex session. When the agent
+finishes and asked you nothing, the run settles itself: find it with the
+settled list, and open it to read the result or carry on. When the agent
+asks a question or stops in an error, the thread goes to Attn and stays
+open, and it is yours from then on. A machine that was asleep at the time
+runs a timed automation once when it wakes.
+
 ### Linear and pull requests
 
 `trex new --issue ENG-123` starts a thread from a Linear issue. The branch is

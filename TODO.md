@@ -149,6 +149,12 @@ decided, what is built, and what is left.
       from the config.
 - [x] A new thread with no name and no prompt is called `untitled`, and its
       agent waits. An empty box in Rex starts one.
+- [x] Automations: `[automations.NAME]` in the config with a schedule, a
+      prompt, and optional project, host, workspace, base, and model.
+      `trex install` gives each a launchd job. `trex automation` lists,
+      runs, pauses, and resumes. A run settles itself when its agent
+      finishes with nothing asked, checked live with Pi; one whose agent
+      asks goes to Attn, checked live with Claude Code.
 
 ## To do
 
@@ -197,16 +203,13 @@ decided, what is built, and what is left.
 
 ### Automations
 
-- [ ] Definitions in the config: name, schedule, project, prompt, and optional
-      workspace, base, and model
-- [ ] An automation uses the defaults unless it sets its own preferences
-- [ ] `trex` subcommand that writes a `launchd` job on its host for each one
-- [ ] A run opens a normal, visible thread with an interactive agent
-- [ ] A run settles itself when the agent reports `done` and the user has not
-      touched it. If the agent needs the user, the thread goes to Attn.
-- [ ] Keep the agent's last message on a settled run, to show in the picker
-- [ ] Destination: a new thread each run, or continue one thread
-- [ ] Run now, pause, resume
+- [ ] Keep the agent's last message on a settled run, to show in the picker.
+      The status an agent reports holds its session name, not its last
+      message, so this needs each agent's saved conversation.
+- [ ] Destination: continue one thread, in place of a new thread each run
+- [ ] Run now, pause, and resume from Rex. Today they are commands.
+- [ ] A run cannot tell that you typed to an agent at work. It still settles
+      when that agent finishes.
 
 ### Browser access
 

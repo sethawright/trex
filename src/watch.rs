@@ -137,8 +137,27 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
     if same {
         return Ok(());
     }
+    // An automation's run: is it still nobody's business but the agent's?
+    let reported = status.as_ref().map(|s| s.state.clone());
+    let had_reported = thread.agent_status.is_some();
     thread.state = state;
-    thread.agent_status = status;
+    // A finished agent's last report stays on the thread after it exits.
+    if status.is_some() || !thread.unattended {
+        thread.agent_status = status;
+    }
+    if thread.unattended {
+        match reported.as_deref() {
+            // It finished and asked nothing: the run is over.
+            Some("done") => {
+                store::save(thread)?;
+                return crate::settle(thread.clone());
+            }
+            // It needs you, so the thread is yours now, and stays open.
+            Some("blocked") | Some("error") => thread.unattended = false,
+            None if had_reported => thread.unattended = false,
+            _ => {}
+        }
+    }
     store::save(thread)?;
     let detail = thread.agent_status.as_ref().map(|s| s.state.as_str()).unwrap_or("no status");
     println!("{}\t{}\t{}", thread.id(), thread.state.as_str(), detail);
