@@ -7,7 +7,6 @@ mod git;
 mod install;
 mod linear;
 mod name;
-mod notify;
 mod rex;
 mod store;
 mod watch;
@@ -65,11 +64,6 @@ enum Cmd {
         /// One issue a line for scripts: ID, state, title, branch, with tabs between
         #[arg(long)]
         porcelain: bool,
-    },
-    /// Show a notification in Rex, to see how your settings present one
-    Notify {
-        /// What it says
-        text: Vec<String>,
     },
     /// Look up each open thread's pull request, and settle a thread whose
     /// pull request was merged or closed
@@ -151,10 +145,6 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
-        Cmd::Notify { text } => {
-            let text = if text.is_empty() { "A test notification".to_string() } else { text.join(" ") };
-            rex::notify(None, "trex", &text)
-        }
         Cmd::Clean { thread, force, dry_run } => clean(thread.as_deref(), force, dry_run),
         Cmd::List { states, json, porcelain } => list(&states, json, porcelain),
         Cmd::Projects => projects(),
@@ -404,13 +394,10 @@ pub fn sync() -> Result<()> {
         let was_done = thread.pr.as_ref().is_some_and(|old| old.is_done());
         println!("{}\tpr\t#{} {}", thread.id(), pr.number, pr.state.to_lowercase());
         let finished = pr.is_done() && !was_done;
-        let what = format!("Pull request #{} is {}", pr.number, pr.state.to_lowercase());
         thread.pr = Some(pr);
         if finished {
-            notify::thread(&thread, |n| n.settled, &format!("{what}. The thread is settled."));
             settle(thread)?;
         } else {
-            notify::thread(&thread, |n| n.pr, &what);
             store::save(&mut thread)?;
         }
     }

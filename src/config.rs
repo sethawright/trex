@@ -15,11 +15,6 @@
 //! [projects.dotfiles]
 //! workspace = "checkout"
 //!
-//! [notify]                        # all three are on unless set to false
-//! attn = true                     # an agent stopped: it finished or needs you
-//! settled = true                  # trex settled a thread by itself
-//! pr = true                       # a thread's pull request was found or changed
-//!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
 //! key_command = ["op", "read", "op://Private/Linear API key/credential"]
@@ -70,26 +65,6 @@ pub struct Config {
     projects: HashMap<String, Settings>,
     #[serde(default)]
     pub linear: Linear,
-    #[serde(default)]
-    pub notify: Notify,
-}
-
-/// Which events show a notification in Rex.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(default)]
-pub struct Notify {
-    /// A working thread's agent stopped: it finished, or it needs you.
-    pub attn: bool,
-    /// trex settled a thread by itself, as when its pull request is merged.
-    pub settled: bool,
-    /// A thread's pull request was found, or its state changed.
-    pub pr: bool,
-}
-
-impl Default for Notify {
-    fn default() -> Self {
-        Notify { attn: true, settled: true, pr: true }
-    }
 }
 
 #[derive(Debug, Default, Deserialize)]

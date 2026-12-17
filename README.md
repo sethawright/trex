@@ -198,34 +198,10 @@ model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 [projects.dotfiles]
 workspace = "checkout"
 
-[notify]         # each is on unless you set it to false
-attn = true      # an agent stopped: it finished, or it needs you
-settled = true   # trex settled a thread by itself
-pr = true        # a thread's pull request was found, or its state changed
-
 [linear]
 # A command that prints a Linear API key. The key is never in this file.
 key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
-
-### Notifications
-
-trex tells you when a working agent stops, when a thread's pull request
-appears or changes, and when it settles a thread by itself. Rex shows the
-notification, in every Rex app connected to the machine, so news of a thread
-on another machine reaches the one you sit at. The `[notify]` section turns
-each kind off. A change takes effect at once, with no restart.
-
-A notification is sent as a terminal notification, so Rex shows it only
-while "Terminal notifications" is on in Rex's Settings > Notifications.
-Rex shows one only from a terminal in a tab, so a tab named `trex` opens
-without focus for a second and closes. Rex has no way yet for a program to
-show its own in-app notice, the kind that says "Config reloaded".
-`trex notify` sends a test one.
-
-Rex also notifies by itself when a program in a tab finishes or is blocked,
-under Settings > Notifications > Program Activity. With both on, an agent
-that stops is announced twice: set `attn = false`, or turn Rex's own off.
 
 ### Linear and pull requests
 

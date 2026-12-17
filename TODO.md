@@ -140,11 +140,6 @@ decided, what is built, and what is left.
       closed. `--dry-run` shows what would go. `ctrl+f` `x` deletes from a
       picker.
 - [x] A thread record keeps the fields that its build does not know
-- [x] Notifications through Rex, with a `[notify]` preference: an agent
-      that stops (`attn`), a thread that trex settles (`settled`), and a
-      pull request that appears or changes (`pr`). `trex notify` sends a
-      test one. Rex shows one only from a terminal in a tab, so a `trex`
-      tab opens without focus for a second.
 - [x] Codex and Pi: start, model, status, and resume. Both report their
       status to Rex as Claude Code does, checked live. Pi takes a session ID
       up front; a Codex conversation is found by its directory and start
@@ -227,11 +222,6 @@ decided, what is built, and what is left.
 
 - Rename an untitled thread once it has a first message, as T3 does. The
   slug names the branch and the folder, so only the title can change.
-
-- Notifications as Rex's own in-app notice, like "Config reloaded". Rex
-  1.0.1 has no call that shows one: its API, its client actions, and the app
-  itself offer only `client.notice.dismiss`. Ask Superlogical for one.
-
 
 - Which tool attaches to the running Chrome profile, and what Chrome needs to
   allow it
