@@ -98,10 +98,20 @@ decided, what is built, and what is left.
 - [x] `trex projects`, `trex options`, `trex list --porcelain`, and
       `trex settle --session`, for the pickers
 - [x] Rex actions in the dotfiles (`rex/threads.lua`), in the command palette
-      under "Thread:": New, New with Options, Reopen Settled, Settle. No keys
-      yet. Tested with stubbed prompts on one machine, and from a laptop
-      against threads on another machine. Not yet run from the app itself:
-      the real palette, and the jump to the thread's session.
+      under "Thread:": New, New with Options, Go to, Reopen Settled, Settle.
+      New, Settle, and Reopen were run from the app on one machine, and the
+      jump to the thread's session works. From a laptop against another
+      machine they were run with stubbed prompts only.
+- [x] Keys behind the `ctrl+f` prefix: `n` new, `o` new with options,
+      `t` go to a thread, `s` settle, `g` git, `e` files, `enter` shell
+- [x] Go to: a picker of every thread on every machine, attn first. A settled
+      thread is reopened.
+- [x] Panels `shell`, `files` (Neovim), and `git` (lazygit): go to the tab, or
+      make it in the folder of the session's first tab. They are Rex actions,
+      not a trex command, and work in any session. Settle closes them with
+      the session.
+- [x] `scripts/setup-trex` in the dotfiles builds and installs trex on a
+      machine
 - [x] New thread: one box; one word is the name, more is the first message
 - [x] New with Options asks for the machine, project, workspace, base, and
       model, each starting at its default
@@ -140,22 +150,15 @@ decided, what is built, and what is left.
 
 ### Rex keys and pickers
 
-- [ ] Run each action from the command palette in the app, on the machine
-      itself and from a laptop
-- [ ] Bind the keys, once the actions behave
+- [ ] Run each action from the app on a laptop, for a thread on another
+      machine
+- [ ] Try the keys and the panels in the app
 - [ ] A default host in the config. Today "New" uses the machine of the
       focused session.
 - [ ] Offer the project of the focused session first in the project picker
 - [ ] `ask` list in the config: which settings new-thread asks about. The rest
       use defaults.
-- [ ] Suggested keys, behind the `ctrl+f` prefix: `t` settled threads, `n` new,
-      `i` new from a Linear issue, `s` settle, `g` git, `e` files, `enter` shell
-
-### Panels
-
-- [ ] `trex panel shell|files|git`: focus the tab, or create it in the workspace
-- [ ] `files` runs Neovim. `git` runs lazygit, which covers the diff and the PR.
-- [ ] Settle closes the panels with the session
+- [ ] `ctrl+f` `i`: new thread from a Linear issue
 
 ### Links
 
@@ -206,7 +209,6 @@ decided, what is built, and what is left.
 - Whether automation runs get browser access
 - Whether a fuller thread picker is wanted, with the Linear title and the
   agent's last message, beside Rex's own switcher
-- Final keys
 
 ## Later, if wanted
 
