@@ -14,6 +14,10 @@
 //!
 //! [projects.dotfiles]
 //! workspace = "checkout"
+//!
+//! [linear]
+//! # A command that prints a Linear API key. The key is not kept here.
+//! key_command = ["op", "read", "op://Private/Linear API key/credential"]
 //! ```
 
 use std::collections::HashMap;
@@ -59,6 +63,15 @@ pub struct Config {
     defaults: Settings,
     #[serde(default)]
     projects: HashMap<String, Settings>,
+    #[serde(default)]
+    pub linear: Linear,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Linear {
+    /// A command that prints a Linear API key. `LINEAR_API_KEY` wins over it.
+    #[serde(default)]
+    pub key_command: Vec<String>,
 }
 
 /// The settings a new thread is made with.

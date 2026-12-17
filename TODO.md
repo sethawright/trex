@@ -117,6 +117,18 @@ decided, what is built, and what is left.
 - [x] New with Options asks for the machine, project, workspace, base, and
       model, each starting at its default
 - [x] Model menu: `models` in the config
+- [x] Linear: `trex issues` lists your open issues; `trex new --issue ENG-123`
+      uses Linear's branch name, and gives the agent the title and
+      description. An issue ID in a name or a prompt links the thread. The
+      key comes from `LINEAR_API_KEY` or `[linear] key_command`. Tested
+      against a stand-in server only, not yet against Linear itself.
+- [x] An issue's branch that exists already is carried on, not replaced
+- [x] `ctrl+f` `i`: new thread from a picker of your open issues
+- [x] Pull requests: `trex sync` finds each open thread's pull request by its
+      branch with `gh`, and settles a thread once when its pull request is
+      merged or closed. The watcher runs it every 10 minutes. Tested with a
+      stand-in `gh`.
+- [x] `trex list` and the thread picker show the issue and the pull request
 
 ## To do
 
@@ -157,22 +169,14 @@ decided, what is built, and what is left.
 - [ ] Offer the project of the focused session first in the project picker
 - [ ] `ask` list in the config: which settings new-thread asks about. The rest
       use defaults.
-- [ ] `ctrl+f` `i`: new thread from a Linear issue
 
 ### Links
 
-- [ ] Linear API key from 1Password, read at run time; one GraphQL call
-- [ ] Find an issue ID such as `ENG-123` in a thread name and link it
-- [ ] New thread from a picker of the user's assigned Linear issues
-- [ ] Use Linear's suggested branch name for those threads
-- [ ] Store the issue ID, title, and URL on the thread
-- [ ] Give the agent the issue's title and description in its first message
-- [ ] Find the thread's PR by its branch with `gh`
-- [ ] `trex sync`: refresh links, and settle a thread whose PR is merged or
-      closed
-
-### Automations
-
+- [ ] Put a Linear key command in the config, and run the Linear commands
+      against Linear itself
+- [ ] An old watcher that saves a thread drops the fields a newer trex
+      added. Make the record keep fields it does not know.
+- [ ] Bind a project to Linear teams, so that an issue picks its project
 - [ ] Definitions in the config: name, schedule, project, prompt, and optional
       workspace, base, and model
 - [ ] An automation uses the defaults unless it sets its own preferences

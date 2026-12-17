@@ -42,6 +42,50 @@ pub fn branch_exists(repo: &Path, branch: &str) -> bool {
     git(repo, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok()
 }
 
+/// The worktree that has `branch` checked out, when one does.
+pub fn worktree_of(repo: &Path, branch: &str) -> Option<PathBuf> {
+    let list = git(repo, &["worktree", "list", "--porcelain"]).ok()?;
+    let wanted = format!("branch refs/heads/{branch}");
+    let mut path = None;
+    for line in list.lines() {
+        if let Some(p) = line.strip_prefix("worktree ") {
+            path = Some(PathBuf::from(p));
+        } else if line == wanted {
+            return path;
+        }
+    }
+    None
+}
+
+/// Makes a worktree at `path` on `branch`, which exists already.
+pub fn add_worktree_on(repo: &Path, path: &Path, branch: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
+    }
+    let path = path.to_str().context("the worktree path is not UTF-8")?;
+    git(repo, &["worktree", "add", "--quiet", path, branch])?;
+    Ok(())
+}
+
+/// The pull request of `branch`, from `gh`: the open one, or else the newest.
+/// None when there is none, or when `gh` cannot say.
+pub fn pull_request(repo: &Path, branch: &str) -> Option<crate::store::PullRequest> {
+    let out = Command::new("gh")
+        .args(["pr", "list", "--head", branch, "--state", "all", "--limit", "20"])
+        .args(["--json", "number,url,state"])
+        .current_dir(repo)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mut found: Vec<crate::store::PullRequest> = serde_json::from_slice(&out.stdout).ok()?;
+    found.sort_by_key(|pr| (pr.state != "OPEN", std::cmp::Reverse(pr.number)));
+    found.into_iter().next()
+}
+
 /// Makes a worktree at `path` on a new branch that starts at `base`.
 pub fn add_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> Result<()> {
     if let Some(parent) = path.parent() {

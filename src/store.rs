@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::linear::IssueLink;
+
 use crate::agent::Agent;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -46,6 +48,22 @@ pub struct AgentStatus {
     pub msg: Option<String>,
 }
 
+/// A pull request, as `gh` reports it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PullRequest {
+    pub number: u64,
+    pub url: String,
+    /// `OPEN`, `MERGED`, or `CLOSED`.
+    pub state: String,
+}
+
+impl PullRequest {
+    /// Merged or closed: the work on the branch is over.
+    pub fn is_done(&self) -> bool {
+        self.state == "MERGED" || self.state == "CLOSED"
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Thread {
     /// The repo's folder name, such as `api`, or `scratch` for a thread
@@ -80,6 +98,12 @@ pub struct Thread {
     pub agent_block: Option<String>,
     #[serde(default)]
     pub agent_status: Option<AgentStatus>,
+    /// The Linear issue the thread is for.
+    #[serde(default)]
+    pub issue: Option<IssueLink>,
+    /// The pull request of the thread's branch, as last looked up.
+    #[serde(default)]
+    pub pr: Option<PullRequest>,
     pub created_at: String,
     pub updated_at: String,
 }

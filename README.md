@@ -76,6 +76,8 @@ trex new "fix the login redirect loop"   # named from the prompt
 trex new --name tidy-readme              # named by you; the agent waits
 trex new --project api "add a health check"
 trex new --no-project "what is a monad"  # no repo: a scratch folder
+trex new --issue ENG-123                 # from a Linear issue
+trex issues                              # your open Linear issues
 trex list
 trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
@@ -99,7 +101,21 @@ model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 
 [projects.dotfiles]
 workspace = "checkout"
+
+[linear]
+# A command that prints a Linear API key. The key is never in this file.
+key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
+
+### Linear and pull requests
+
+`trex new --issue ENG-123` starts a thread from a Linear issue. The branch is
+the name Linear suggests, and the agent's first message is the issue's title
+and description. An issue ID in a thread's name or prompt links the thread to
+the issue and changes nothing else.
+
+The watcher looks up each open thread's pull request by its branch with `gh`.
+When the pull request is merged or closed, the thread is settled.
 
 ## License
 

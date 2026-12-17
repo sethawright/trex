@@ -5,6 +5,7 @@ mod agent;
 mod config;
 mod git;
 mod install;
+mod linear;
 mod name;
 mod rex;
 mod store;
@@ -52,12 +53,26 @@ enum Cmd {
         /// What a worktree's branch starts from
         #[arg(short, long)]
         base: Option<String>,
+        /// Start from a Linear issue, such as ENG-123: its branch name, and
+        /// its title and description as the agent's first message
+        #[arg(short, long)]
+        issue: Option<String>,
     },
+    /// List your open Linear issues: ID, state, title
+    Issues {
+        /// One issue a line for scripts: ID, state, title, branch, with tabs between
+        #[arg(long)]
+        porcelain: bool,
+    },
+    /// Look up each open thread's pull request, and settle a thread whose
+    /// pull request was merged or closed
+    Sync,
     /// List threads: attn, then working, then settled
     List {
         #[arg(long)]
         json: bool,
-        /// One thread a line for scripts: state, ID, agent, title, with tabs between
+        /// One thread a line for scripts: state, ID, agent, title, issue,
+        /// pull request, with tabs between
         #[arg(long, conflicts_with = "json")]
         porcelain: bool,
     },
@@ -104,11 +119,13 @@ fn main() {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        Cmd::New { prompt, name, project, no_project, model, workspace, base } => {
+        Cmd::New { prompt, name, project, no_project, model, workspace, base, issue } => {
             let prompt = (!prompt.is_empty()).then(|| prompt.join(" "));
             let project = if no_project { Project::None } else { Project::Named(project) };
-            new(prompt, name, project, Settings { workspace, base, model })
+            new(prompt, name, project, Settings { workspace, base, model }, issue)
         }
+        Cmd::Issues { porcelain } => issues(porcelain),
+        Cmd::Sync => sync(),
         Cmd::List { json, porcelain } => list(json, porcelain),
         Cmd::Projects => projects(),
         Cmd::Options { project } => options(project),
@@ -145,8 +162,37 @@ fn find_repo(config: &Config, given: Option<String>) -> Result<PathBuf> {
         .with_context(|| "for a thread with no project, pass --no-project".to_string())
 }
 
-fn new(prompt: Option<String>, name: Option<String>, project: Project, flags: Settings) -> Result<()> {
+fn new(
+    prompt: Option<String>,
+    name: Option<String>,
+    project: Project,
+    flags: Settings,
+    issue: Option<String>,
+) -> Result<()> {
     let config = Config::load()?;
+    // Asked for by ID: the thread is named after the issue and starts on it.
+    let issue = match issue {
+        Some(id) => {
+            let id = linear::find_id(&id).with_context(|| format!("{id:?} is not an issue ID such as ENG-123"))?;
+            Some(linear::issue(&linear::key(&config.linear.key_command)?, &id)?)
+        }
+        None => None,
+    };
+    // An issue ID in the name or the prompt links the thread and changes
+    // nothing else. A thread is still made when Linear cannot be asked.
+    let mentioned = match &issue {
+        Some(_) => None,
+        None => [name.as_deref(), prompt.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(linear::find_id)
+            .and_then(|id| linear::issue(&linear::key(&config.linear.key_command).ok()?, &id).ok()),
+    };
+    let prompt = match (&issue, prompt) {
+        (Some(issue), Some(prompt)) => Some(format!("{prompt}\n\n{}", issue.brief())),
+        (Some(issue), None) => Some(issue.brief()),
+        (None, prompt) => prompt,
+    };
     let repo = match project {
         Project::None => None,
         Project::Named(given) => Some(find_repo(&config, given)?),
@@ -166,10 +212,21 @@ fn new(prompt: Option<String>, name: Option<String>, project: Project, flags: Se
     // A thread with no project has no repo, so no worktree and no branch.
     let worktree = repo.is_some() && settings.workspace == Workspace::Worktree;
 
-    let (slug, title) = match (&name, &prompt) {
-        (Some(name), _) => (name::slugify(name), name.clone()),
-        (None, Some(prompt)) => name::from_prompt(prompt),
-        (None, None) => bail!("give a prompt or --name"),
+    // Linear's branch name is used unchanged. The folder and the session
+    // label are its part after the last slash.
+    let linear_branch = match (&name, &issue) {
+        (None, Some(issue)) => Some(issue.branch_name.clone()),
+        _ => None,
+    };
+    let (slug, title) = match (&name, &issue, &prompt) {
+        (Some(name), Some(issue), _) => (name::slugify(name), issue.title.clone()),
+        (Some(name), None, _) => (name::slugify(name), name.clone()),
+        (None, Some(issue), _) => {
+            let last = issue.branch_name.rsplit('/').next().unwrap_or_default();
+            (name::slugify(last), issue.title.clone())
+        }
+        (None, None, Some(prompt)) => name::from_prompt(prompt),
+        (None, None, None) => bail!("give a prompt, --name, or --issue"),
     };
     if slug.is_empty() {
         bail!("cannot make a name from that; pass --name with letters or digits");
@@ -186,7 +243,10 @@ fn new(prompt: Option<String>, name: Option<String>, project: Project, flags: Se
             return Ok(true);
         }
         Ok(match &repo {
-            Some(repo) => worktree && (git::branch_exists(repo, slug) || parent.join(slug).exists()),
+            Some(repo) => {
+                worktree
+                    && ((linear_branch.is_none() && git::branch_exists(repo, slug)) || parent.join(slug).exists())
+            }
             None => parent.join(slug).exists(),
         })
     };
@@ -201,9 +261,19 @@ fn new(prompt: Option<String>, name: Option<String>, project: Project, flags: Se
     let (workspace, branch) = match &repo {
         Some(repo) if worktree => {
             let path = parent.join(&slug);
-            let base = settings.base.unwrap_or_else(|| git::default_base(repo));
-            git::add_worktree(repo, &path, &slug, &base)?;
-            (path, Some(slug.clone()))
+            let branch = linear_branch.clone().unwrap_or_else(|| slug.clone());
+            if git::branch_exists(repo, &branch) {
+                // Only an issue's branch can exist here: work on the issue
+                // began before the thread did. The thread carries it on.
+                if let Some(at) = git::worktree_of(repo, &branch) {
+                    bail!("the branch {branch} is already checked out at {}", at.display());
+                }
+                git::add_worktree_on(repo, &path, &branch)?;
+            } else {
+                let base = settings.base.unwrap_or_else(|| git::default_base(repo));
+                git::add_worktree(repo, &path, &branch, &base)?;
+            }
+            (path, Some(branch))
         }
         Some(repo) => (repo.clone(), None),
         None => {
@@ -233,6 +303,8 @@ fn new(prompt: Option<String>, name: Option<String>, project: Project, flags: Se
         rex_session: None,
         agent_block: None,
         agent_status: None,
+        issue: issue.as_ref().or(mentioned.as_ref()).map(linear::Issue::link),
+        pr: None,
         created_at: now.clone(),
         updated_at: now,
     };
@@ -261,6 +333,54 @@ fn live_session(thread: &Thread) -> Result<Option<&str>> {
         Some(id) if rex::session_exists(id)? => Ok(Some(id)),
         _ => Ok(None),
     }
+}
+
+fn issues(porcelain: bool) -> Result<()> {
+    let config = Config::load()?;
+    let issues = linear::assigned(&linear::key(&config.linear.key_command)?)?;
+    let width = issues.iter().map(|i| i.identifier.len()).max().unwrap_or(0);
+    let state_width = issues.iter().map(|i| i.state().len()).max().unwrap_or(0);
+    for i in &issues {
+        if porcelain {
+            println!("{}\t{}\t{}\t{}", i.identifier, i.state(), i.title, i.branch_name);
+        } else {
+            println!("{:<width$}  {:<state_width$}  {}", i.identifier, i.state(), i.title);
+        }
+    }
+    Ok(())
+}
+
+/// Looks up the pull request of each open thread's branch. A thread whose
+/// pull request is found merged or closed is settled, once: a thread that
+/// is reopened after that stays open.
+pub fn sync() -> Result<()> {
+    for listed in store::all()? {
+        let (Some(repo), Some(branch)) = (&listed.repo, &listed.branch) else {
+            continue;
+        };
+        if listed.state == State::Settled {
+            continue;
+        }
+        let Some(pr) = git::pull_request(repo, branch) else {
+            continue;
+        };
+        // Read again: the lookup is slow, and the watcher may have saved
+        // the thread since.
+        let mut thread = store::find(Some(&listed.id()))?;
+        if thread.pr.as_ref() == Some(&pr) || thread.state == State::Settled {
+            continue;
+        }
+        let was_done = thread.pr.as_ref().is_some_and(|old| old.is_done());
+        println!("{}\tpr\t#{} {}", thread.id(), pr.number, pr.state.to_lowercase());
+        let finished = pr.is_done() && !was_done;
+        thread.pr = Some(pr);
+        if finished {
+            settle(thread)?;
+        } else {
+            store::save(&mut thread)?;
+        }
+    }
+    Ok(())
 }
 
 fn projects() -> Result<()> {
@@ -307,7 +427,9 @@ fn list(json: bool, porcelain: bool) -> Result<()> {
     let threads = store::all()?;
     if porcelain {
         for t in &threads {
-            println!("{}\t{}\t{}\t{}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
+            let issue = t.issue.as_ref().map(|i| i.id.as_str()).unwrap_or_default();
+            let pr = t.pr.as_ref().map(|pr| format!("#{} {}", pr.number, pr.state.to_lowercase())).unwrap_or_default();
+            println!("{}\t{}\t{}\t{}\t{issue}\t{pr}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
         }
         return Ok(());
     }
@@ -317,7 +439,14 @@ fn list(json: bool, porcelain: bool) -> Result<()> {
     }
     let width = threads.iter().map(|t| t.id().len()).max().unwrap_or(0);
     for t in &threads {
-        println!("{:<8} {:<width$}  {:<6}  {}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
+        let mut links = String::new();
+        if let Some(issue) = &t.issue {
+            links.push_str(&format!("  {}", issue.id));
+        }
+        if let Some(pr) = &t.pr {
+            links.push_str(&format!("  #{} {}", pr.number, pr.state.to_lowercase()));
+        }
+        println!("{:<8} {:<width$}  {:<6}  {}{links}", t.state.as_str(), t.id(), t.agent.as_str(), t.title);
     }
     Ok(())
 }

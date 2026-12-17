@@ -16,9 +16,18 @@ use serde_json::Value;
 use crate::rex;
 use crate::store::{self, AgentStatus, State, Thread};
 
+/// How often pull requests are looked up.
+const SYNC_EVERY: Duration = Duration::from_secs(600);
+
 /// Runs until killed. When the event stream ends, as it does when the Rex
 /// server restarts, it starts again.
 pub fn run() -> Result<()> {
+    std::thread::spawn(|| loop {
+        if let Err(err) = crate::sync() {
+            eprintln!("trex watch: sync: {err:#}");
+        }
+        std::thread::sleep(SYNC_EVERY);
+    });
     loop {
         if let Err(err) = catch_up() {
             eprintln!("trex watch: {err:#}");
