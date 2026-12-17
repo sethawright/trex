@@ -1,19 +1,56 @@
-# trex
+<p align="center">
+  <img src="assets/icon.png" width="160" alt="trex: a pale tyrannosaurus on a tile in Rex's colours, with one small dinosaur in its mouth and a second one looking up at it">
+</p>
 
-Threads on [Rex](https://www.superlogical.com/rex). A thread is one task: its
-own git worktree, one coding-agent conversation, and a state.
+<h1 align="center">trex</h1>
+
+<p align="center"><b>One task, one worktree, one agent.</b><br>
+Threads for <a href="https://www.superlogical.com/rex">Rex</a>, and a list of the ones that need you.</p>
+
+---
+
+You start five agents on five tasks. An hour later, which one is waiting for
+you? trex gives each task a **thread**: its own git worktree, its own Rex
+session, and one coding-agent conversation. Then it watches the agents and
+sorts the threads for you.
+
+```console
+$ trex list
+attn     api/fix-login-redirect   claude  Fix the login redirect loop
+attn     web/eng-412-empty-state  claude  Empty state for the reports page
+working  api/add-health-check     claude  Add a health check
+settled  docs/tidy-readme         claude  tidy-readme
+```
 
 | State | Meaning |
 | --- | --- |
-| **working** | The agent is running. |
 | **attn** | The agent stopped and it is your move: it finished, asked a question, or needs an approval. |
-| **settled** | Dealt with for now. The Rex session is closed. The worktree, the branch, and the conversation stay. |
+| **working** | The agent is running. Leave it alone. |
+| **settled** | Dealt with for now. The session is closed. The worktree, the branch, and the conversation stay, and `trex reopen` brings them back. |
 
-The model comes from T3 Code's threads. Rex supplies the sessions, and the
-agent's status through its Program Status Protocol, so trex needs no hooks in
-the agent.
+The model comes from T3 Code's threads. Rex supplies the rest: sessions to
+hold each thread, and the agent's status through its
+[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status.md).
+trex puts no hooks in the agent and no wrapper around it. The agent runs in a
+plain terminal that you can type in.
 
-**Status: early.** trex starts Claude Code only, and runs from a shell. See
+## How it works
+
+- **`trex new`** makes a worktree at `~/worktrees/<project>/<slug>` on a new
+  branch, and a Rex session labeled `<project>/<slug>` with the agent in its
+  `agent` tab. Give it a sentence and it names the thread and sends the
+  sentence to the agent. Give it a name and the agent waits for you.
+- **`trex watch`** reads Rex's event stream and moves each thread between
+  **working** and **attn** as its agent reports. `trex install` keeps it
+  running with launchd.
+- **`trex settle`** closes the session and keeps the work.
+  **`trex reopen`** opens it again and resumes the same conversation.
+
+A thread record is one small JSON file in `~/.local/state/trex`. There is no
+server and no database.
+
+**Status: early.** trex starts Claude Code only; Codex and Pi are next. The
+Rex keys and pickers that drive it are not in this repo yet. See
 [TODO.md](TODO.md) for what is decided, what is built, and what is left.
 
 ## Install
@@ -21,6 +58,8 @@ the agent.
 trex needs macOS, Rex, git, and Rust.
 
 ```sh
+git clone https://github.com/sethawright/t-rex ~/code/trex
+cd ~/code/trex
 cargo build --release
 ln -s "$PWD/target/release/trex" ~/.local/bin/trex
 trex install
@@ -42,9 +81,6 @@ trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
 trex status
 ```
-
-A new thread gets a worktree at `~/worktrees/<project>/<slug>` on a new branch,
-and a Rex session labeled `<project>/<slug>` with the agent in its `agent` tab.
 
 ## Configure
 

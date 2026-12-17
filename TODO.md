@@ -94,7 +94,8 @@ decided, what is built, and what is left.
 - [x] `trex install`: a launchd job (`dev.trex.watch`) that keeps the
       watcher running; `trex uninstall` removes it; `trex status` reports it
 - [x] First commit and a public GitHub repo (`sethawright/t-rex`)
-- [x] A first, plain README
+- [x] README with the icon: a tyrannosaurus eating other dinosaurs, on a
+      tile in Rex's colours
 - [x] `trex projects`, `trex options`, `trex list --porcelain`, and
       `trex settle --session`, for the pickers
 - [x] Rex actions in the dotfiles (`rex/threads.lua`), in the command palette
@@ -121,11 +122,10 @@ decided, what is built, and what is left.
 
 ### Repo
 
-- [ ] A README worth showing off, with an icon at the top as rex-fingers has
-- [ ] The icon: based on the Rex icon, a tyrannosaurus eating other
-      dinosaurs, with a threads theme
-- [ ] Install step in the dotfiles, like `scripts/setup-rex-plugins`, so that
-      every machine gets the binary
+- [ ] README: a demo recording, as rex-fingers has
+- [ ] Move the Rex actions (`rex/threads.lua`) from the dotfiles into this
+      repo, so that other people can use the keys and pickers
+- [ ] Choose a license
 
 ### Watcher and states
 
