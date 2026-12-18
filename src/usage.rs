@@ -196,11 +196,7 @@ pub fn statusline() -> Result<()> {
     Ok(())
 }
 
-fn asked_file() -> Result<PathBuf> {
-    Ok(store::state_dir()?.join("usage/claude-asked.json"))
-}
-
-/// How long an answer from Anthropic is used before it is asked again.
+/// How long an answer from a server is used before it is asked again.
 const ASK_EVERY: i64 = 300;
 
 /// Claude Code's sign-in token, from where Claude Code keeps it: the
@@ -283,16 +279,10 @@ fn from_claude_answer(answer: &Value, now: DateTime<Utc>) -> Option<Usage> {
     (!windows.is_empty()).then_some(Usage { windows, as_of: now, notes, info: Vec::new() })
 }
 
-/// Asks Anthropic for the limits and keeps the answer. curl reads the
-/// token from its standard input, so the token is in no argument list.
-fn ask_claude() -> Result<()> {
-    let now = Utc::now();
-    let token = claude_token(now).context("no Claude Code sign-in that is still good")?;
-    let config = format!(
-        "url = \"{}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"anthropic-beta: oauth-2025-04-20\"\n",
-        // TREX_CLAUDE_USAGE_URL: another server, for tests.
-        std::env::var("TREX_CLAUDE_USAGE_URL").unwrap_or_else(|_| "https://api.anthropic.com/api/oauth/usage".to_string()),
-    );
+/// Sends one request with curl and reads the JSON of the answer. curl
+/// reads `config` from its standard input, so a token in it is in no
+/// argument list.
+fn fetch(config: &str) -> Result<Value> {
     let mut child = Command::new("curl")
         .args(["--silent", "--show-error", "--fail", "--max-time", "10", "--config", "-"])
         .stdin(Stdio::piped())
@@ -302,46 +292,138 @@ fn ask_claude() -> Result<()> {
         .context("cannot run curl")?;
     child.stdin.take().context("curl has no input")?.write_all(config.as_bytes())?;
     let out = child.wait_with_output()?;
-    let answer: Value = serde_json::from_slice(&out.stdout).context("Anthropic did not answer with JSON")?;
-    let usage = from_claude_answer(&answer, now).context("Anthropic's answer has no limits")?;
-    let path = asked_file()?;
-    std::fs::create_dir_all(path.parent().context("the usage file has no folder")?)?;
-    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_string(&usage)?)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(())
+    serde_json::from_slice(&out.stdout).context("the answer is not JSON")
 }
 
-static ASKING: AtomicBool = AtomicBool::new(false);
+/// Asks Anthropic for Claude's limits.
+fn ask_claude() -> Result<Usage> {
+    let now = Utc::now();
+    let token = claude_token(now).context("no Claude Code sign-in that is still good")?;
+    let config = format!(
+        "url = \"{}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"anthropic-beta: oauth-2025-04-20\"\n",
+        // TREX_CLAUDE_USAGE_URL: another server, for tests.
+        std::env::var("TREX_CLAUDE_USAGE_URL").unwrap_or_else(|_| "https://api.anthropic.com/api/oauth/usage".to_string()),
+    );
+    from_claude_answer(&fetch(&config)?, now).context("Anthropic's answer has no limits")
+}
 
-/// Asks Anthropic again, away from the screen, when the last answer is
-/// old. The file's own time counts, so that a failure is not asked again
-/// at once, and so that two panels do not both ask.
-fn ask_claude_when_due() {
-    let Ok(path) = asked_file() else {
-        return;
+/// The limits in OpenAI's answer: the windows of the plan, what stops the
+/// work or costs more, and the limit resets that are there to use.
+fn from_codex_answer(answer: &Value, now: DateTime<Utc>) -> Option<Usage> {
+    let window = |limit: &Value, key: &str, label: Option<&str>| {
+        let w = limit.get(key)?;
+        Some(Window {
+            label: label.map(str::to_string),
+            minutes: w.get("limit_window_seconds")?.as_i64()? / 60,
+            used: w.get("used_percent")?.as_f64()?,
+            resets_at: w.get("reset_at")?.as_i64()?,
+            detail: None,
+        })
     };
-    let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-    if age.is_some_and(|age| age.as_secs() < ASK_EVERY as u64) || ASKING.swap(true, Ordering::SeqCst) {
-        return;
+    let mut windows = Vec::new();
+    // The plan's own limit, and the one of code reviews when it has one.
+    for (key, label) in [("rate_limit", None), ("code_review_rate_limit", Some("review"))] {
+        let Some(limit) = answer.get(key) else {
+            continue;
+        };
+        let mut both: Vec<Window> =
+            ["primary_window", "secondary_window"].iter().filter_map(|w| window(limit, w, label)).collect();
+        both.sort_by_key(|w| w.minutes);
+        // Two windows of one label are told apart by their length.
+        if both.len() > 1 {
+            for w in &mut both {
+                if let Some(label) = w.label.take() {
+                    w.label = Some(format!("{label} {}", Window { label: None, ..w.clone() }.name()));
+                }
+            }
+        }
+        windows.extend(both);
     }
-    std::thread::spawn(move || {
-        if ask_claude().is_err() {
-            // The old answer, or none, with a new time: asked again later.
-            let old = std::fs::read(&path).unwrap_or_default();
+    let mut notes = Vec::new();
+    let yes = |path: &str| answer.pointer(path).and_then(Value::as_bool) == Some(true);
+    match answer.get("rate_limit_reached_type").and_then(Value::as_str) {
+        Some(kind) => notes.push(format!("limit reached: {}", kind.replace('_', " "))),
+        None if yes("/rate_limit/limit_reached") => notes.push("limit reached".to_string()),
+        None => {}
+    }
+    if yes("/spend_control/reached") {
+        notes.push("spend limit reached".to_string());
+    }
+    if yes("/credits/overage_limit_reached") {
+        notes.push("credit limit reached".to_string());
+    }
+    let mut info = Vec::new();
+    if yes("/credits/has_credits") {
+        let balance = answer.pointer("/credits/balance").filter(|b| !b.is_null());
+        let balance = balance.map(|b| b.as_str().map(str::to_string).unwrap_or_else(|| b.to_string()));
+        info.push(match balance {
+            Some(balance) => format!("credits {balance}"),
+            None => "credits in use".to_string(),
+        });
+    }
+    // A limit reset empties the windows when you use it.
+    if let Some(resets) = answer.pointer("/rate_limit_reset_credits/available_count").and_then(Value::as_u64) {
+        let usable = answer.pointer("/rate_limit_reset_credits/applicable_available_count").and_then(Value::as_u64);
+        info.push(match usable {
+            Some(usable) if usable != resets => format!("resets  {resets} to use, {usable} now"),
+            _ => format!("resets  {resets} to use"),
+        });
+    }
+    (!windows.is_empty() || !info.is_empty()).then_some(Usage { windows, as_of: now, notes, info })
+}
+
+/// Asks OpenAI for Codex's limits, with Codex's own sign-in, from the file
+/// where Codex keeps it. trex does not renew the token; Codex does.
+fn ask_codex() -> Result<Usage> {
+    let text = std::fs::read_to_string(codex_home().context("no home folder")?.join("auth.json"))?;
+    let sign_in: Value = serde_json::from_str(&text).context("cannot read Codex's sign-in")?;
+    let token = sign_in.pointer("/tokens/access_token").and_then(Value::as_str).context("no Codex sign-in")?;
+    let mut config = format!(
+        "url = \"{}\"\nheader = \"Authorization: Bearer {token}\"\n",
+        // TREX_CODEX_USAGE_URL: another server, for tests.
+        std::env::var("TREX_CODEX_USAGE_URL").unwrap_or_else(|_| "https://chatgpt.com/backend-api/wham/usage".to_string()),
+    );
+    if let Some(account) = sign_in.pointer("/tokens/account_id").and_then(Value::as_str) {
+        config.push_str(&format!("header = \"chatgpt-account-id: {account}\"\n"));
+    }
+    from_codex_answer(&fetch(&config)?, Utc::now()).context("OpenAI's answer has no limits")
+}
+
+static ASKING_CLAUDE: AtomicBool = AtomicBool::new(false);
+static ASKING_CODEX: AtomicBool = AtomicBool::new(false);
+
+/// The last answer that `ask` got, from the file `name` in the state
+/// folder. When that is old, `ask` is called again, away from the screen.
+/// The file's own time counts, so that a failure is not asked again at
+/// once, and so that two panels do not both ask.
+fn asked(name: &str, asking: &'static AtomicBool, ask: fn() -> Result<Usage>) -> Option<Usage> {
+    let path = store::state_dir().ok()?.join("usage").join(name);
+    let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    if !age.is_some_and(|age| age.as_secs() < ASK_EVERY as u64) && !asking.swap(true, Ordering::SeqCst) {
+        let path = path.clone();
+        std::thread::spawn(move || {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = std::fs::write(&path, old);
-        }
-        ASKING.store(false, Ordering::SeqCst);
-    });
+            // After a failure: the old answer, or none, with a new time.
+            let text = match ask().ok().and_then(|usage| serde_json::to_string(&usage).ok()) {
+                Some(text) => text,
+                None => std::fs::read_to_string(&path).unwrap_or_default(),
+            };
+            let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+            if std::fs::write(&tmp, text).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+            asking.store(false, Ordering::SeqCst);
+        });
+    }
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// What Anthropic answered and what Claude Code gave a status line, as
-/// one. The answer has more limits. A status line has the five hours and
-/// the week alone, but each minute, so its newer numbers take the place
-/// of the answer's.
+/// What a server answered and what the agent said on this machine, as
+/// one. The answer has more limits. The agent says its main windows
+/// alone, but more often, so its newer numbers take the place of the
+/// answer's.
 fn merge(asked: Option<Usage>, given: Option<Usage>) -> Option<Usage> {
     let (mut asked, given) = match (asked, given) {
         (Some(asked), Some(given)) => (asked, given),
@@ -361,13 +443,8 @@ fn merge(asked: Option<Usage>, given: Option<Usage>) -> Option<Usage> {
 
 pub fn claude() -> Option<Usage> {
     let ask = crate::config::Config::load().is_ok_and(|config| config.usage.ask_claude);
-    let asked = if ask {
-        ask_claude_when_due();
-        asked_file().ok().and_then(|path| serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok())
-    } else {
-        None
-    };
-    merge(asked, kept().map(|kept| kept.usage()))
+    let answer = if ask { asked("claude-asked.json", &ASKING_CLAUDE, ask_claude) } else { None };
+    merge(answer, kept().map(|kept| kept.usage()))
 }
 
 /// The limits in one line of a Codex session's file, with the line's time.
@@ -456,12 +533,17 @@ fn codex_in(sessions: &Path) -> Option<Usage> {
     newest
 }
 
+fn codex_home() -> Option<PathBuf> {
+    match std::env::var_os("CODEX_HOME") {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => Some(store::home().ok()?.join(".codex")),
+    }
+}
+
 pub fn codex() -> Option<Usage> {
-    let home = match std::env::var_os("CODEX_HOME") {
-        Some(dir) => PathBuf::from(dir),
-        None => store::home().ok()?.join(".codex"),
-    };
-    codex_in(&home.join("sessions"))
+    let ask = crate::config::Config::load().is_ok_and(|config| config.usage.ask_codex);
+    let answer = if ask { asked("codex-asked.json", &ASKING_CODEX, ask_codex) } else { None };
+    merge(answer, codex_in(&codex_home()?.join("sessions")))
 }
 
 /// `950`, `24k`, `1.9M`: a count of tokens, short.
@@ -532,7 +614,8 @@ fn pi_in(sessions: &Path, now: DateTime<Utc>) -> Option<Usage> {
         }
     }
     let as_of = DateTime::from_timestamp_millis(last).filter(|_| last > 0).unwrap_or(now);
-    let info = vec![format!("tokens  24h {}  7d {}", count(in_day), count(in_week))];
+    // Each starts as a window's line does, with what the time is.
+    let info = vec![format!("24h     {} tokens", count(in_day)), format!("week    {} tokens", count(in_week))];
     Some(Usage { windows: Vec::new(), as_of, notes: Vec::new(), info })
 }
 
@@ -710,10 +793,35 @@ mod tests {
         std::fs::write(dir.join("project/fork.jsonl"), line("a", "2026-12-18T11:00:00Z", 1500)).unwrap();
         let usage = pi_in(&dir, now).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(usage.info, ["tokens  24h 1.5k  7d 251k"]);
+        assert_eq!(usage.info, ["24h     1.5k tokens", "week    251k tokens"]);
         assert_eq!(usage.as_of, at("2026-12-18T11:00:00Z"));
         assert!(usage.windows.is_empty());
         assert_eq!(pi_in(Path::new("/nonexistent/pi"), now), None);
         assert_eq!([count(950), count(24_000), count(1_900_000)], ["950", "24k", "1.9M"]);
+    }
+
+    #[test]
+    fn reads_what_openai_answers() {
+        let now = at("2026-12-18T12:00:00Z");
+        let answer = json!({
+            "plan_type": "pro",
+            "rate_limit": { "allowed": true, "limit_reached": false,
+                "primary_window": { "used_percent": 16, "limit_window_seconds": 604800, "reset_at": 1797970099 },
+                "secondary_window": { "used_percent": 3, "limit_window_seconds": 18000, "reset_at": 1797700000 } },
+            "code_review_rate_limit": { "primary_window": { "used_percent": 5, "limit_window_seconds": 604800, "reset_at": 1797970099 }, "secondary_window": null },
+            "credits": { "has_credits": true, "overage_limit_reached": true, "balance": "12.50" },
+            "spend_control": { "reached": false },
+            "rate_limit_reached_type": null,
+            "rate_limit_reset_credits": { "available_count": 2, "applicable_available_count": 0 }
+        });
+        let usage = from_codex_answer(&answer, now).unwrap();
+        let shown: Vec<_> = usage.windows.iter().map(|w| (w.name(), w.used)).collect();
+        assert_eq!(shown, [("5h".into(), 3.0), ("week".into(), 16.0), ("review".into(), 5.0)]);
+        assert_eq!(usage.notes, ["credit limit reached"]);
+        assert_eq!(usage.info, ["credits 12.50", "resets  2 to use, 0 now"]);
+        let plain = json!({ "rate_limit": { "limit_reached": true, "primary_window": null }, "rate_limit_reset_credits": { "available_count": 1, "applicable_available_count": 1 } });
+        let usage = from_codex_answer(&plain, now).unwrap();
+        assert_eq!((usage.notes, usage.info), (vec!["limit reached".to_string()], vec!["resets  1 to use".to_string()]));
+        assert_eq!(from_codex_answer(&json!({}), now), None);
     }
 }

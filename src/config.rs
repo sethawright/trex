@@ -47,6 +47,7 @@
 //!
 //! [usage]
 //! ask_claude = true            # ask Anthropic for Claude's limits, with its sign-in
+//! ask_codex = true             # ask OpenAI for Codex's limits, with its sign-in
 //!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
@@ -206,6 +207,12 @@ pub struct UsageSettings {
     /// the usage credits. False: only what Claude Code gives a status line.
     #[serde(default)]
     pub ask_claude: bool,
+    /// True: ask OpenAI for Codex's limits, with Codex's own sign-in. That
+    /// adds the limit resets that are there to use, and makes the numbers
+    /// new when Codex was not used for a while. False: only what Codex
+    /// writes in the files of its sessions.
+    #[serde(default)]
+    pub ask_codex: bool,
 }
 
 /// The home session: where you are when no thread has you.

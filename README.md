@@ -314,9 +314,10 @@ is empty again.
 ╰──────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
 ```
 
-The panel is drawn for the room it has. With less width, the bars are
-shorter; then one box holds both agents; then the words are shorter, with
-`!` for the limit and `↻` for the reset; and last, the times go under each bar.
+The panel is drawn for the room it has. Each agent keeps its box. With less
+width, the bars are shorter; then the words are, with `!` for the limit and
+`↻` for the reset; then the times go under each bar. When a box cannot hold
+a bar, one box holds every agent.
 
 `limit in` is there when the use so far in the window, if it goes on at the
 same rate, hits the limit before the window is empty again.
@@ -341,13 +342,18 @@ rest, let trex ask Anthropic, as Claude Code's own `/usage` does:
 ask_claude = true
 ```
 
-trex then reads Claude Code's sign-in token, from the macOS Keychain or
+`ask_codex = true` does the same for Codex, with Codex's sign-in from
+`~/.codex/auth.json`. That adds `resets`: the limit resets that you have to
+use, and how many of them you can use now. It also makes Codex's numbers new
+when Codex was not used for a while.
+
+For `ask_claude`, trex reads Claude Code's sign-in token, from the macOS Keychain or
 `~/.claude/.credentials.json`, and asks every 5 minutes. That adds the limit
 of one model, such as `fable`, and `credits`: the usage credits that pay for
-work past the plan, with the money used and the month's limit. trex does not
-renew the token; Claude Code does when it is used.
+work past the plan, with the money used and the month's limit. trex renews
+no token; each agent renews its own when it is used.
 
-- **Pi** has no plan with windows: its providers give none. Its line has
+- **Pi** has no plan with windows: its providers give none. Its lines have
   the tokens of the last day and the last week, from the files of its
   sessions.
 
