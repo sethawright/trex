@@ -91,6 +91,24 @@ pub fn changes(worktree: &Path) -> Result<Vec<String>> {
     Ok(git(worktree, &["status", "--porcelain"])?.lines().map(str::to_string).collect())
 }
 
+/// The commit where the work in `worktree` left `base`.
+pub fn merge_base(worktree: &Path, base: &str) -> Option<String> {
+    git(worktree, &["merge-base", "HEAD", base]).ok().filter(|commit| !commit.is_empty())
+}
+
+/// True when the work in `worktree` differs from `base`: its commits
+/// change files that the base does not have so, as a pull request would
+/// show, or files are changed and not committed.
+pub fn differs_from(worktree: &Path, base: &str) -> bool {
+    if changes(worktree).is_ok_and(|changes| !changes.is_empty()) {
+        return true;
+    }
+    let Some(fork) = merge_base(worktree, base) else {
+        return false;
+    };
+    git(worktree, &["diff", "--name-only", &fork, "HEAD"]).is_ok_and(|files| !files.is_empty())
+}
+
 /// How many commits only `branch` has: no remote has them and no other
 /// local branch does. Zero means that deleting the branch loses nothing: it
 /// was pushed, merged, or never used.

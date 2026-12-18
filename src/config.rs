@@ -14,8 +14,16 @@
 //! base = "master"                   # what a worktree's branch starts from
 //! model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 //!
+//! [[defaults.tabs]]                # more tabs in a thread's session
+//! name = "diff"
+//! command = ["lazygit"]             # unset: a shell
+//! when = "changed"                  # only once the thread changed files
+//! split = "right"                   # a pane beside the agent, not a tab
+//! ratio = 40                        # the percent of the split it gets
+//!
 //! [projects.dotfiles]
 //! workspace = "checkout"
+//! tabs = []                         # a project's list replaces the default
 //!
 //! [agents.claude]                # also [agents.codex] and [agents.pi]
 //! args = ["--permission-mode", "auto", "--chrome"]   # added to each start
@@ -69,6 +77,68 @@ pub struct Settings {
     pub base: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// What a thread's session has besides the agent's tab. A project's
+    /// list replaces the default list whole.
+    #[serde(default, skip_serializing)]
+    pub tabs: Option<Vec<Tab>>,
+}
+
+/// One more tab in a thread's session, or one more pane in the agent's tab.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tab {
+    /// The label of the tab or pane. One name is opened once in a session.
+    pub name: String,
+    /// What it runs, in the thread's workspace. Empty: a shell. In an
+    /// argument, `{base}` is the branch the thread started from, and
+    /// `{merge_base}` is the commit where the thread left it.
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub when: When,
+    /// Set: a pane on that side of the agent, in the agent's tab.
+    pub split: Option<Side>,
+    /// The percent of the split that the pane gets. Unset: 50.
+    ratio: Option<u8>,
+}
+
+impl Tab {
+    pub fn ratio(&self) -> u8 {
+        self.ratio.unwrap_or(50).clamp(10, 90)
+    }
+}
+
+/// When a tab is opened.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum When {
+    /// With the session.
+    #[default]
+    Always,
+    /// Once the thread's files differ from its base, as a pull request
+    /// would show, or files are changed and not committed. It is looked
+    /// up when the session opens and each time the agent stops.
+    Changed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Right,
+    Left,
+    Above,
+    Below,
+}
+
+impl Side {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Side::Right => "right",
+            Side::Left => "left",
+            Side::Above => "above",
+            Side::Below => "below",
+        }
+    }
 }
 
 /// The name of the project that threads with no project are filed under.
@@ -240,6 +310,19 @@ impl Config {
     /// The arguments that the config adds to an agent's command.
     pub fn agent_args(&self, agent: Agent) -> &[String] {
         self.agents.get(agent.as_str()).map(|a| a.args.as_slice()).unwrap_or_default()
+    }
+
+    /// The layout of a thread in `project`: the project's own, or else the
+    /// default.
+    pub fn tabs(&self, project: &str) -> &[Tab] {
+        let own = self.projects.get(project).and_then(|p| p.tabs.as_deref());
+        own.or(self.defaults.tabs.as_deref()).unwrap_or_default()
+    }
+
+    /// The base that the config names for `project`, if it names one.
+    pub fn base(&self, project: &str) -> Option<String> {
+        let own = self.projects.get(project).and_then(|p| p.base.clone());
+        own.or_else(|| self.defaults.base.clone())
     }
 
     pub fn resolve(&self, project: &str, flags: Settings) -> Result<Resolved> {
@@ -416,6 +499,7 @@ mod tests {
             workspace: Some(Workspace::Worktree),
             base: Some("develop".into()),
             model: Some("codex".into()),
+            tabs: None,
         };
         let r = resolve_from(FILE, "dotfiles", flags).unwrap();
         assert_eq!(r.workspace, Workspace::Worktree);
@@ -427,5 +511,39 @@ mod tests {
     fn a_bad_model_is_an_error() {
         assert!(resolve_from("", "api", Settings { model: Some("gpt/5".into()), ..Default::default() }).is_err());
         assert!(resolve_from("", "api", Settings { model: Some("claude/".into()), ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn a_projects_tabs_replace_the_default_ones() {
+        let config: Config = toml::from_str(
+            r#"
+            [[defaults.tabs]]
+            name = "diff"
+            command = ["lazygit"]
+            when = "changed"
+            split = "right"
+            ratio = 40
+
+            [[defaults.tabs]]
+            name = "shell"
+
+            [projects.dotfiles]
+            tabs = []
+
+            [[projects.api.tabs]]
+            name = "server"
+            "#,
+        )
+        .unwrap();
+        let tabs = config.tabs("other");
+        assert_eq!(tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["diff", "shell"]);
+        assert_eq!((tabs[0].when, tabs[0].split, tabs[0].ratio()), (When::Changed, Some(Side::Right), 40));
+        assert_eq!((tabs[1].when, tabs[1].split, tabs[1].ratio()), (When::Always, None, 50));
+        assert!(tabs[1].command.is_empty());
+        assert!(config.tabs("dotfiles").is_empty());
+        assert_eq!(config.tabs("api")[0].name, "server");
+        // A key that is not one of a tab's is a mistake, and is said.
+        assert!(toml::from_str::<Config>("[[defaults.tabs]]\nname = \"x\"\nwhen = \"changes\"").is_err());
+        assert!(toml::from_str::<Config>("[[defaults.tabs]]\nname = \"x\"\nsplt = \"right\"").is_err());
     }
 }

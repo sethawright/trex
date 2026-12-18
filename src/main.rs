@@ -7,6 +7,7 @@ mod config;
 mod git;
 mod home;
 mod install;
+mod layout;
 mod linear;
 mod name;
 mod rex;
@@ -244,7 +245,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::New { prompt, name, project, no_project, model, workspace, base, issue } => {
             let prompt = (!prompt.is_empty()).then(|| prompt.join(" "));
             let project = if no_project { Project::None } else { Project::Named(project) };
-            new(prompt, name, project, Settings { workspace, base, model }, issue)
+            new(prompt, name, project, Settings { workspace, base, model, tabs: None }, issue)
         }
         Cmd::Routine { command } => match command {
             RoutineCmd::List => routines(),
@@ -752,6 +753,7 @@ fn create(
         prompts_before: 0,
         next_prompt: None,
         last_message: None,
+        opened_tabs: Vec::new(),
         rex_session: None,
         agent_block: None,
         agent_status: None,
@@ -768,7 +770,8 @@ fn create(
     Ok(thread)
 }
 
-/// Opens the thread's Rex session, with the agent in its first tab.
+/// Opens the thread's Rex session, with the agent in its first tab and the
+/// tabs of its layout after it.
 fn open_session(thread: &mut Thread) -> Result<()> {
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
@@ -789,6 +792,10 @@ fn open_session(thread: &mut Thread) -> Result<()> {
     thread.rex_session = Some(session.session_id);
     thread.agent_block = Some(session.block_id);
     thread.agent_status = None;
+    // Before the save: the watcher does not know the session until then,
+    // so it does not open the same tabs.
+    thread.opened_tabs.clear();
+    layout::open(thread);
     store::save(thread)
 }
 

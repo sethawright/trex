@@ -128,6 +128,10 @@ pub struct Thread {
     /// did: a routine with `fresh` starts a new one at each run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_since: Option<String>,
+    /// The tabs of the layout that were opened in the live session, by
+    /// name. One that you closed is not opened again in that session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opened_tabs: Vec<String>,
     /// The agent's last message, as of the last time it stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<String>,

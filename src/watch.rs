@@ -84,6 +84,11 @@ fn catch_up() -> Result<()> {
             .and_then(Value::as_array)
             .and_then(|records| records.iter().find(|r| record_id(r).is_empty()));
         apply(&mut thread, root)?;
+        // A thread that waited for you while no watcher ran, or since
+        // before the config had a layout.
+        if thread.state == State::Attn && crate::layout::open(&mut thread) {
+            store::save(&mut thread)?;
+        }
     }
     Ok(())
 }
@@ -235,6 +240,10 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
             None if had_reported => thread.unattended = false,
             _ => {}
         }
+    }
+    // The agent stopped: what it changed may be due a tab.
+    if state == State::Attn {
+        crate::layout::open(thread);
     }
     store::save(thread)?;
     let detail = thread.agent_status.as_ref().map(|s| s.state.as_str()).unwrap_or("no status");

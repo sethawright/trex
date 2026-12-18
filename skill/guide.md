@@ -248,6 +248,12 @@ workspace = "checkout"
 [agents.claude]            # also [agents.codex] and [agents.pi]
 args = ["--permission-mode", "auto"]   # added to each start of the agent
 
+[[defaults.tabs]]              # more tabs in each thread's session
+name = "diff"
+command = ["nvim", "-c", "DiffviewOpen {merge_base}"]
+when = "changed"               # once the thread changed files
+# split = "right"              # a pane beside the agent, not a tab
+
 [linear]
 key_command = ["security", "find-generic-password", "-s", "trex-linear", "-w"]
 ```

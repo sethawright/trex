@@ -125,6 +125,11 @@ decided, what is built, and what is left.
 - [x] Issues: `trex sync` also looks up each open thread's Linear issue, and
       settles the thread once when the issue is completed, canceled, or a
       duplicate. A routine's thread is left alone.
+- [x] Layout: `[[defaults.tabs]]` and `[[projects.NAME.tabs]]` add tabs to a
+      thread's session, or with `split` panes beside the agent. `when =
+      "changed"` waits until the thread differs from its base; trex looks
+      when the session opens and when the agent stops. Each is opened once
+      in a session. `{base}` and `{merge_base}` in a command.
 - [x] `trex list` and the thread picker show the issue and the pull request
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
       `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles

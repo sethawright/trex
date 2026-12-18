@@ -235,6 +235,13 @@ model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 
 [projects.dotfiles]
 workspace = "checkout"
+tabs = []                         # a project's list replaces the default list
+
+# More tabs in each thread's session, after the agent's. See "A thread's layout".
+[[defaults.tabs]]
+name = "diff"
+command = ["nvim", "-c", "DiffviewOpen {merge_base}"]
+when = "changed"                  # unset: with the session
 
 [home]
 dir = "~/notes"                   # unset: your home folder
@@ -252,6 +259,34 @@ command = ["nvim", "todo.md"]     # what Rex's quick terminal opens on
 # A command that prints a Linear API key. The key is never in this file.
 key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
+
+### A thread's layout
+
+A thread's session has one tab, the agent's. Each `[[defaults.tabs]]` entry
+adds one more, and `[[projects.NAME.tabs]]` does the same for one project. A
+project's list replaces the default list whole.
+
+| Key | What it does |
+| --- | --- |
+| `name` | The label of the tab. |
+| `command` | What it runs, in the thread's workspace. Unset: a shell. |
+| `when` | `"always"` (the default) or `"changed"`. |
+| `split` | `"right"`, `"left"`, `"above"`, or `"below"`: a pane on that side of the agent, in the agent's tab, and no tab of its own. |
+| `ratio` | The percent of the split that the pane gets. Unset: 50. |
+
+A tab with `when = "changed"` is opened when the thread has something to
+show: its files differ from the base as a pull request would show, or files
+are changed and not committed. trex looks when the session opens and each
+time the agent stops.
+
+In a `command`, `{base}` is the branch the thread started from, and
+`{merge_base}` is the commit where the thread left it. A diff from
+`{merge_base}` shows what a pull request would, together with what is not
+committed yet.
+
+Each tab is opened once in a session and does not take the focus. When you
+close one, it stays closed until the thread is reopened. A routine's run
+gets its tabs when it becomes yours.
 
 ### The home session
 
