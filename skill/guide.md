@@ -83,6 +83,7 @@ trex sync                    # look up pull requests now
 - `trex settle` with no name settles the thread of the current directory.
   If you run inside that thread, it closes your own session and ends you.
   Do it last, and only when the user asks.
+- A session that is closed in Rex settles its thread: the watcher does it.
 - `trex delete` works on settled threads. It refuses when work would be
   lost: changed files, or commits that are on no remote and no other
   branch. Do not pass `--force` unless the user says to lose that work.

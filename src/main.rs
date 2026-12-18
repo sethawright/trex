@@ -507,7 +507,7 @@ fn continue_run(mut thread: Thread, prompt: &str, fresh: bool) -> Result<Option<
     thread.state = State::Working;
     if fresh {
         if let Some((session, _)) = live {
-            rex::kill_session(&session)?;
+            close_session(&mut thread, &session)?;
         }
         // A new ID is a new conversation for Claude and Pi. Codex finds
         // its conversation by when it began.
@@ -530,7 +530,7 @@ fn continue_run(mut thread: Thread, prompt: &str, fresh: bool) -> Result<Option<
         // The agent is gone, or the thread is settled: start it again.
         (live, _) => {
             if let Some((session, _)) = live {
-                rex::kill_session(&session)?;
+                close_session(&mut thread, &session)?;
             }
             thread.next_prompt = Some(prompt.to_string());
             open_session(&mut thread)?;
@@ -734,6 +734,16 @@ fn open_session(thread: &mut Thread) -> Result<()> {
     thread.agent_block = Some(session.block_id);
     thread.agent_status = None;
     store::save(thread)
+}
+
+/// Closes the thread's session, to start its agent again in a new one. The
+/// thread lets go of the session first: the watcher settles a thread whose
+/// session closes, and this close is not the end of the thread.
+fn close_session(thread: &mut Thread, session: &str) -> Result<()> {
+    thread.rex_session = None;
+    thread.agent_block = None;
+    store::save(thread)?;
+    rex::kill_session(session)
 }
 
 fn live_session(thread: &Thread) -> Result<Option<&str>> {

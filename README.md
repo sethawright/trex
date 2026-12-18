@@ -43,7 +43,8 @@ plain terminal that you can type in.
 - **`trex watch`** reads Rex's event stream and moves each thread between
   **working** and **attn** as its agent reports. `trex install` keeps it
   running with launchd.
-- **`trex settle`** closes the session and keeps the work.
+- **`trex settle`** closes the session and keeps the work. A session that
+  you close in Rex settles its thread too.
   **`trex reopen`** opens it again and resumes the same conversation.
 
 A thread record is one small JSON file in `~/.local/state/trex`. There is no

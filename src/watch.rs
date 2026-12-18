@@ -59,8 +59,13 @@ fn catch_up() -> Result<()> {
         if thread.state == State::Settled {
             continue;
         }
-        // A session that is gone has nothing to report. The thread keeps
-        // its state.
+        // The session was closed while no watcher ran. Only a list that
+        // Rex gave and that lacks the session says so: when Rex does not
+        // answer, the thread keeps its state.
+        if matches!(rex::session_exists(&session), Ok(false)) {
+            crate::settle(thread)?;
+            continue;
+        }
         let Ok(reply) = rex::program_status(&session, &block) else {
             continue;
         };
@@ -107,6 +112,19 @@ fn handle(event: &Value) -> Result<()> {
         return match thread {
             Some(thread) if !label.is_empty() => crate::follow_label(thread, label),
             _ => Ok(()),
+        };
+    }
+    // You closed a thread's session in Rex, so nothing waits for you there:
+    // the thread is settled. A session that trex closes is no longer the
+    // thread's by now.
+    if event["type"] == "session_destroyed" {
+        let session = event["payload"]["session_id"].as_str().unwrap_or("");
+        let thread = store::all()?
+            .into_iter()
+            .find(|t| t.state != State::Settled && t.rex_session.as_deref() == Some(session));
+        return match thread {
+            Some(thread) => crate::settle(thread),
+            None => Ok(()),
         };
     }
     if event["type"] != "session_event" || event["payload"]["event"]["type"] != "block_event" {
