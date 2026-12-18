@@ -36,6 +36,7 @@
 //! command = ["nvim", "index.md"]   # its left pane [default: a shell]
 //! above = [["nvim", "todo.md"]]    # more panes above it, one for each command
 //! below = [["htop"]]               # and below it
+//! even = true                  # the left panes are equally high
 //! chat = ["claude"]            # an agent to ask, under the threads
 //! panels = ["threads", "routines"] # the live panels on the right, in order
 //! split = false                # true: a pane for each panel
@@ -207,6 +208,10 @@ pub struct Home {
     /// As `below`, for panes above the first, the first listed on top.
     #[serde(default)]
     pub above: Vec<Vec<String>>,
+    /// True: the left panes are equally high. False: the first is twice
+    /// as high as each of the others.
+    #[serde(default)]
+    pub even: bool,
     /// A quick chat: an agent's command, such as `["claude"]`, in a pane
     /// on the right, under the threads, with a shell after it. Empty: none.
     #[serde(default)]

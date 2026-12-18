@@ -48,8 +48,9 @@ pub fn ensure() -> Result<String> {
     // The panes of `above` and `below`, over and under the first one. The
     // panels were put on the right before this, so that they have the
     // whole height. The first pane keeps two parts of the height for each
-    // one of another's.
-    let mut parts = 2 + (config.home.above.len() + config.home.below.len()) as u32;
+    // one of another's, or one with `even`.
+    let first_parts = if config.home.even { 1 } else { 2 };
+    let mut parts = first_parts + (config.home.above.len() + config.home.below.len()) as u32;
     // Each goes right above the first pane, so the first listed ends on top.
     for command in &config.home.above {
         let ratio = (100 / parts) as u8;

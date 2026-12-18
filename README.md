@@ -254,6 +254,7 @@ dir = "~/notes"                   # unset: your home folder
 command = ["nvim", "index.md"]    # the left pane; unset: a shell
 above = [["nvim", "todo.md"]]     # more panes above it, one for each command
 below = [["htop"]]                # and below it
+even = true                       # the left panes are equally high; unset: the first is twice as high
 chat = ["claude"]                 # an agent to ask, under the threads; unset: none
 panels = ["threads", "routines"]  # the live panels on the right; unset: both
 split = false                     # true: a Rex pane for each panel
