@@ -120,7 +120,7 @@ decided, what is built, and what is left.
 - [x] `ctrl+f` `i`: new thread from a picker of your open issues
 - [x] Pull requests: `trex sync` finds each open thread's pull request by its
       branch with `gh`, and settles a thread once when its pull request is
-      merged or closed. The watcher runs it every 10 minutes. Tested with a
+      merged or closed. The watcher runs it every 3 minutes, and follows a settled thread's pull request too until it is merged or closed. Tested with a
       stand-in `gh`.
 - [x] Issues: `trex sync` also looks up each open thread's Linear issue, and
       settles the thread once when the issue is completed, canceled, or a

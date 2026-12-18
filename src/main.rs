@@ -827,13 +827,17 @@ fn issues(porcelain: bool) -> Result<()> {
 /// Looks up the pull request of each open thread's branch, and the Linear
 /// issue of each open thread that has one. A thread whose pull request is
 /// found merged or closed, or whose issue is found done, is settled, once:
-/// a thread that is reopened after that stays open.
+/// a thread that is reopened after that stays open. A settled thread's pull
+/// request is looked up too, until it is merged or closed.
 pub fn sync() -> Result<()> {
     // The Linear key, looked up at the first thread that has an issue.
     // None inside: there is no key, and that was said.
     let mut key: Option<Option<String>> = None;
     for listed in store::all()? {
-        if listed.state == State::Settled {
+        // A settled thread's pull request is still followed until it is
+        // merged or closed: `trex clean` and the lists go by what it says.
+        let settled = listed.state == State::Settled;
+        if settled && listed.pr.as_ref().is_some_and(|pr| pr.is_done()) {
             continue;
         }
         let pr = match (&listed.repo, &listed.branch) {
@@ -841,7 +845,7 @@ pub fn sync() -> Result<()> {
             _ => None,
         };
         // A routine's own thread is not about one issue.
-        let issue = listed.issue.as_ref().filter(|_| listed.routine.is_none()).and_then(|link| {
+        let issue = listed.issue.as_ref().filter(|_| !settled && listed.routine.is_none()).and_then(|link| {
             let key = key.get_or_insert_with(linear_key).as_deref()?;
             match linear::issue(key, &link.id) {
                 Ok(issue) => Some(issue),
@@ -857,9 +861,7 @@ pub fn sync() -> Result<()> {
         // Read again: the lookups are slow, and the watcher may have saved
         // the thread since.
         let mut thread = store::find(Some(&listed.id()))?;
-        if thread.state == State::Settled {
-            continue;
-        }
+        let settled = thread.state == State::Settled;
         let (mut changed, mut finished) = (false, false);
         if let Some(pr) = pr.filter(|pr| thread.pr.as_ref() != Some(pr)) {
             let was_done = thread.pr.as_ref().is_some_and(|old| old.is_done());
@@ -877,7 +879,7 @@ pub fn sync() -> Result<()> {
                 changed = true;
             }
         }
-        if finished {
+        if finished && !settled {
             settle(thread)?;
         } else if changed {
             store::save(&mut thread)?;

@@ -16,8 +16,8 @@ use serde_json::Value;
 use crate::rex;
 use crate::store::{self, AgentStatus, State, Thread};
 
-/// How often pull requests are looked up.
-const SYNC_EVERY: Duration = Duration::from_secs(600);
+/// How often pull requests and issues are looked up.
+const SYNC_EVERY: Duration = Duration::from_secs(180);
 
 /// Runs until killed. When the event stream ends, as it does when the Rex
 /// server restarts, it starts again.
