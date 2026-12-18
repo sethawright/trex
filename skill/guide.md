@@ -196,6 +196,12 @@ restarts a watcher from an older build and gives changed routines their
 schedule. After a `git pull`, only `cargo build --release` is needed.
 Each machine that is to run threads needs trex.
 
+A user who looks at threads on another machine needs Remote Control on in
+the Rex app they use: Rex.app, Settings, General. It is off at first.
+Without it, the Rex menus make and list threads but cannot go to one on
+another machine, and say "Rex.app is not accepting actions". The thread
+exists all the same. Tell the user to turn it on. Do not change it yourself.
+
 The config file is `~/.config/trex/config.toml`. Every part is optional:
 
 ```toml

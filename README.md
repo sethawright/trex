@@ -75,6 +75,25 @@ missing is installed. Run `trex install` yourself to see why something is
 not right. `trex uninstall` turns all of this off until the next
 `trex install`.
 
+### More than one Mac: turn on Remote Control
+
+If you use the Rex app on one Mac to work with threads on another, turn on
+**Remote Control** in that app: Rex.app, Settings, General. Do this on each
+Mac whose Rex app you look at, not on the machine that runs the threads.
+Rex has it off at first, and trex does not change it for you.
+
+Without it, trex still makes and lists the threads, but the app cannot go to
+a thread on another machine. An action from the Rex menus then stops with
+this message:
+
+```text
+The thread api/fix-login is on studio, but the app could not go to it:
+Rex.app is not accepting actions. Turn on Remote Control in its Settings
+under General.
+```
+
+With one Mac only, you do not need it. See [Other machines](#other-machines).
+
 ## Use
 
 ```sh
@@ -170,6 +189,9 @@ A thread runs on the machine that has its worktree and its agent. Rex shows
 the session of a thread on another machine as it shows a local one, so the
 lists hold the threads of every machine in `rex hosts`, and each machine
 needs trex installed.
+
+To go to a thread on another machine, the Rex app you use must have
+[Remote Control turned on](#more-than-one-mac-turn-on-remote-control).
 
 A new thread, and the routines menu, use the machine of the focused session.
 To send them to one machine from wherever you are, name it as `host`, by
