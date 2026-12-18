@@ -129,7 +129,9 @@ decided, what is built, and what is left.
       thread's session, or with `split` panes beside the agent. `when =
       "changed"` waits until the thread differs from its base; trex looks
       when the session opens and when the agent stops. Each is opened once
-      in a session. `{base}` and `{merge_base}` in a command.
+      in a session. `when = "pr"` waits for the pull request. A name or a
+      command can hold `{base}`, `{merge_base}`, `{pr}`, `{pr_repo}`, and
+      `{pr_url}`.
 - [x] `trex list` and the thread picker show the issue and the pull request
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
       `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles

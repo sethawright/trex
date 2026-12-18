@@ -64,6 +64,13 @@ impl PullRequest {
     pub fn is_done(&self) -> bool {
         self.state == "MERGED" || self.state == "CLOSED"
     }
+
+    /// The repository, as `owner/name`, from the URL.
+    pub fn repo(&self) -> Option<&str> {
+        let path = self.url.split_once("://")?.1.split_once('/')?.1;
+        let end = path.match_indices('/').nth(1)?.0;
+        Some(&path[..end])
+    }
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -270,4 +277,17 @@ pub fn find_by_session(session: &str) -> Result<Thread> {
         .into_iter()
         .find(|t| t.rex_session.as_deref() == Some(session))
         .context("this Rex session is not a thread")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pull_request_names_its_repository() {
+        let pr = |url: &str| PullRequest { number: 7, url: url.to_string(), state: "OPEN".to_string() };
+        assert_eq!(pr("https://github.com/acme/api/pull/7").repo(), Some("acme/api"));
+        assert_eq!(pr("https://github.example.com/acme/api/pull/7").repo(), Some("acme/api"));
+        assert_eq!(pr("not a url").repo(), None);
+    }
 }

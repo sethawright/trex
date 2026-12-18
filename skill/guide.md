@@ -249,10 +249,10 @@ workspace = "checkout"
 args = ["--permission-mode", "auto"]   # added to each start of the agent
 
 [[defaults.tabs]]              # more tabs in each thread's session
-name = "diff"
-command = ["nvim", "-c", "DiffviewOpen {merge_base}"]
-when = "changed"               # once the thread changed files
-# split = "right"              # a pane beside the agent, not a tab
+name = "changes"
+command = ["lazygit"]
+when = "changed"               # once the thread changed files; or "pr"
+split = "right"                # a pane beside the agent, not a tab
 
 [linear]
 key_command = ["security", "find-generic-password", "-s", "trex-linear", "-w"]

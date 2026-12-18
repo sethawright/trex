@@ -889,6 +889,10 @@ pub fn sync() -> Result<()> {
         if finished && !settled {
             settle(thread)?;
         } else if changed {
+            // A new pull request may be due a tab.
+            if !settled {
+                layout::open(&mut thread);
+            }
             store::save(&mut thread)?;
         }
     }

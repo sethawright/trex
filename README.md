@@ -239,9 +239,15 @@ tabs = []                         # a project's list replaces the default list
 
 # More tabs in each thread's session, after the agent's. See "A thread's layout".
 [[defaults.tabs]]
-name = "diff"
-command = ["nvim", "-c", "DiffviewOpen {merge_base}"]
-when = "changed"                  # unset: with the session
+name = "{pr_repo} #{pr}"          # the pull request, once there is one
+command = ["nvim", "-c", "Atlas review {pr}"]
+when = "pr"                       # unset: with the session
+
+[[defaults.tabs]]
+name = "changes"                  # a pane beside the agent, once files change
+command = ["lazygit"]
+when = "changed"
+split = "right"
 
 [home]
 dir = "~/notes"                   # unset: your home folder
@@ -268,9 +274,9 @@ project's list replaces the default list whole.
 
 | Key | What it does |
 | --- | --- |
-| `name` | The label of the tab. |
+| `name` | The label of the tab. It can hold what a `command` can, such as `{pr}`. |
 | `command` | What it runs, in the thread's workspace. Unset: a shell. |
-| `when` | `"always"` (the default) or `"changed"`. |
+| `when` | `"always"` (the default), `"changed"`, or `"pr"`. |
 | `split` | `"right"`, `"left"`, `"above"`, or `"below"`: a pane on that side of the agent, in the agent's tab, and no tab of its own. |
 | `ratio` | The percent of the split that the pane gets. Unset: 50. |
 
@@ -279,10 +285,14 @@ show: its files differ from the base as a pull request would show, or files
 are changed and not committed. trex looks when the session opens and each
 time the agent stops.
 
+A tab with `when = "pr"` is opened when the thread's branch has a pull
+request. The watcher finds it within 3 minutes, and `trex sync` at once.
+
 In a `command`, `{base}` is the branch the thread started from, and
 `{merge_base}` is the commit where the thread left it. A diff from
 `{merge_base}` shows what a pull request would, together with what is not
-committed yet.
+committed yet. Of the thread's pull request, `{pr}` is the number,
+`{pr_repo}` is `owner/name`, and `{pr_url}` is the address.
 
 Each tab is opened once in a session and does not take the focus. When you
 close one, it stays closed until the thread is reopened. A routine's run

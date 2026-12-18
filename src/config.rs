@@ -87,11 +87,14 @@ pub struct Settings {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tab {
-    /// The label of the tab or pane. One name is opened once in a session.
+    /// The label of the tab or pane, which can hold what a command can.
+    /// One name is opened once in a session.
     pub name: String,
     /// What it runs, in the thread's workspace. Empty: a shell. In an
     /// argument, `{base}` is the branch the thread started from, and
-    /// `{merge_base}` is the commit where the thread left it.
+    /// `{merge_base}` is the commit where the thread left it. Of the
+    /// thread's pull request: `{pr}` is the number, `{pr_repo}` is
+    /// `owner/name`, and `{pr_url}` is the address.
     #[serde(default)]
     pub command: Vec<String>,
     #[serde(default)]
@@ -119,6 +122,8 @@ pub enum When {
     /// would show, or files are changed and not committed. It is looked
     /// up when the session opens and each time the agent stops.
     Changed,
+    /// Once the thread's branch has a pull request.
+    Pr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

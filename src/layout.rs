@@ -36,20 +36,35 @@ pub fn open(thread: &mut Thread) -> bool {
     let mut changed: Option<bool> = None;
     let mut opened = false;
     for tab in tabs {
-        if tab.when == When::Changed
-            && !*changed.get_or_insert_with(|| base.as_deref().is_some_and(|base| git::differs_from(&thread.workspace, base)))
-        {
+        let due = match tab.when {
+            When::Always => true,
+            When::Changed => *changed
+                .get_or_insert_with(|| base.as_deref().is_some_and(|base| git::differs_from(&thread.workspace, base))),
+            When::Pr => thread.pr.is_some(),
+        };
+        if !due {
             continue;
         }
         let base = base.as_deref().unwrap_or("HEAD");
         // A diff from here to the files is what a pull request would show,
         // with what is not committed yet.
         let fork = git::merge_base(&thread.workspace, base).unwrap_or_else(|| base.to_string());
-        let command: Vec<String> =
-            tab.command.iter().map(|arg| arg.replace("{merge_base}", &fork).replace("{base}", base)).collect();
+        let (number, url, repo) = match &thread.pr {
+            Some(pr) => (pr.number.to_string(), pr.url.clone(), pr.repo().unwrap_or_default().to_string()),
+            None => Default::default(),
+        };
+        let fill = |text: &String| {
+            text.replace("{merge_base}", &fork)
+                .replace("{base}", base)
+                .replace("{pr_repo}", &repo)
+                .replace("{pr_url}", &url)
+                .replace("{pr}", &number)
+        };
+        let command: Vec<String> = tab.command.iter().map(fill).collect();
+        let label = fill(&tab.name);
         let made = match tab.split {
-            Some(side) => rex::split(&session, &agent, side.as_str(), &thread.workspace, &tab.name, tab.ratio(), &command),
-            None => rex::new_window(&session, &tab.name, &thread.workspace, &command),
+            Some(side) => rex::split(&session, &agent, side.as_str(), &thread.workspace, &label, tab.ratio(), &command),
+            None => rex::new_window(&session, &label, &thread.workspace, &command),
         };
         match made {
             Ok(_) => {
