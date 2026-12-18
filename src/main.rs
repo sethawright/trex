@@ -717,7 +717,19 @@ fn open_session(thread: &mut Thread) -> Result<()> {
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
     let command = [trex, "agent".to_string(), thread.id()];
-    let session = rex::new_session(&thread.id(), "agent", &thread.workspace, &command)?;
+    // The agent's tab has the thread's title, as Rex's lists show the tab's
+    // name: "agent" on each line there says nothing.
+    // A thread of a Linear issue has the issue's ID first: "HAL-12: Title".
+    let title: String = thread.title.trim().chars().take(60).collect();
+    // A routine's own thread is not about one issue, whatever its prompt names.
+    let tab = match thread.issue.as_ref().filter(|_| thread.routine.is_none()) {
+        Some(issue) if !title.is_empty() => format!("{}: {title}", issue.id),
+        Some(issue) => issue.id.clone(),
+        None if title.is_empty() => "agent".to_string(),
+        None => title,
+    };
+    let tab = tab.as_str();
+    let session = rex::new_session(&thread.id(), tab, &thread.workspace, &command)?;
     thread.rex_session = Some(session.session_id);
     thread.agent_block = Some(session.block_id);
     thread.agent_status = None;

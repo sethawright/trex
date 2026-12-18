@@ -38,7 +38,7 @@ plain terminal that you can type in.
 
 - **`trex new`** makes a worktree at `~/worktrees/<project>/<slug>` on a new
   branch, and a Rex session labeled `<project>/<slug>` with the agent in its
-  `agent` tab. Give it a sentence and it names the thread and sends the
+  first tab, which has the thread's title. Give it a sentence and it names the thread and sends the
   sentence to the agent. Give it a name and the agent waits for you.
 - **`trex watch`** reads Rex's event stream and moves each thread between
   **working** and **attn** as its agent reports. `trex install` keeps it
