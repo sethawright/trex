@@ -171,6 +171,23 @@ decided, what is built, and what is left.
       restarts a watcher that runs an older build, and schedules a routine
       whose file changed. `trex uninstall` turns that off.
 
+- [x] The home session: `trex home` makes a session labelled `home` when
+      there is none, with the `[home]` command on the left and
+      `trex list --watch`, the live thread list, on the right. Settle in Rex
+      makes it first and goes to it, and `ctrl+f` `h` goes to it. This
+      fixes "no other session to run in": a settle from another machine
+      found no session to run trex in when the thread's session was the
+      only one. The session and both panes were checked on one machine; the
+      settle from a laptop was run with stubbed calls only.
+
+- [x] The live list takes keys: attn on top and open, working and settled
+      folded below; `j` `k` `h` `l`, `ctrl+n` `ctrl+p`, `enter` to go to a
+      thread, `s` to settle or reopen, `x` to delete, `n` for a new thread.
+      Moving, folding, settle, reopen, and delete were run in a Rex pane.
+      The jump of `enter` and the questions of `n` go through
+      `rex -C APP do`, which was run by hand; the two keys were not
+      pressed.
+
 ## To do
 
 ### Repo

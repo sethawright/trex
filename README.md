@@ -107,6 +107,8 @@ trex new --issue ENG-123                 # from a Linear issue
 trex issues                              # your open Linear issues
 trex list
 trex list attn                           # only the threads that need you
+trex list --watch                        # the list, live, with keys, until Ctrl-C
+trex home                                # the home session; made if there is none
 trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
 trex delete api/add-health-check         # the worktree, branch, and record
@@ -150,7 +152,9 @@ author uses, with `ctrl+f` as the prefix:
 | `a` | `trex_threads_attn` | Go to a thread that needs you. |
 | `w` | `trex_threads_working` | Go to a working thread. |
 | `s` | `trex_threads_settled` | Go to a settled thread, which reopens it. |
-| `d` | `trex_settle` | Settle the thread of the session you are in. |
+| `d` | `trex_settle` | Settle the thread of the session you are in, and go to the home session. |
+| `h` | `trex_home` | Go to the home session. |
+| `shift+d` | `trex_delete_current` | Settle and delete the thread of the session you are in, and go to the home session. Asks first when work would be lost. |
 | `x` | `trex_delete` | Delete a settled thread: its worktree, branch, and record. Asks again when work would be lost. |
 | `r` | `trex_routines` | Routines: make one, or pick one to run now, edit, enable, disable, or delete. |
 
@@ -228,10 +232,43 @@ model = "claude/claude-opus-5-5"  # agent/model, or an agent alone
 [projects.dotfiles]
 workspace = "checkout"
 
+[home]
+dir = "~/notes"                   # unset: your home folder
+command = ["nvim", "index.md"]    # the left pane; unset: a shell
+
 [linear]
 # A command that prints a Linear API key. The key is never in this file.
 key_command = ["op", "read", "op://Private/Linear API key/credential"]
 ```
+
+### The home session
+
+The home session is where you are when no thread has you. It is a Rex
+session labelled `home`, and it is not a thread. Its left pane runs the
+`command` of `[home]` in `dir`, with a shell after it. Its right pane is
+`trex list --watch`: the thread list, drawn again as the states change.
+
+The threads that need you are on top. The working and the settled ones are
+below, each folded to one line. These keys work in the list:
+
+| Key | What it does |
+| --- | --- |
+| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up. `g` and `G` go to the top and the bottom. |
+| `h` `l` | Fold and unfold the section you are in. `enter` on a section does both. |
+| `enter` | Go to the thread's session. A settled thread is reopened first. |
+| `s` | Settle the thread, or reopen it when it is settled. You stay in the list. |
+| `x` | Delete the thread, after `y`: its worktree, branch, and record. An open thread is settled first. It asks again when work would be lost. |
+| `n` | New thread, with the same questions as `trex_new`. |
+
+The list runs on the threads' machine, and the app in front of it can be
+on another one. A jump and the new-thread questions go to the app that
+owns the list's terminal, which is the one you last used it from. `n`
+needs `rex/trex.lua` loaded in the `init.lua` of the threads' machine.
+
+`trex home` makes the session when there is none, and prints it. Settling a
+thread from Rex takes you there. The watcher makes it again whenever the
+last session on a machine closes, the home session itself included, so
+that the machine always has a session to be in.
 
 ### Agent flags, approvals, and the browser
 

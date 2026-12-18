@@ -43,6 +43,10 @@ pub fn run() -> Result<()> {
 /// Reads the current status of every open thread, for what was reported
 /// while no watcher ran.
 fn catch_up() -> Result<()> {
+    // Every session was closed while no watcher ran.
+    if let Err(err) = crate::home::ensure_if_none() {
+        eprintln!("trex watch: the home session was not made: {err:#}");
+    }
     // A session that was renamed while no watcher ran.
     let labels = rex::session_labels().unwrap_or_default();
     for thread in store::all()? {
@@ -122,10 +126,15 @@ fn handle(event: &Value) -> Result<()> {
         let thread = store::all()?
             .into_iter()
             .find(|t| t.state != State::Settled && t.rex_session.as_deref() == Some(session));
-        return match thread {
+        let settled = match thread {
             Some(thread) => crate::settle(thread),
             None => Ok(()),
         };
+        // The last session closed: Rex is never left with none.
+        if let Err(err) = crate::home::ensure_if_none() {
+            eprintln!("trex watch: the home session was not made: {err:#}");
+        }
+        return settled;
     }
     if event["type"] != "session_event" || event["payload"]["event"]["type"] != "block_event" {
         return Ok(());

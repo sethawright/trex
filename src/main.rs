@@ -5,12 +5,14 @@ mod agent;
 mod routine;
 mod config;
 mod git;
+mod home;
 mod install;
 mod linear;
 mod name;
 mod rex;
 mod skill;
 mod store;
+mod tui;
 mod watch;
 
 use std::os::unix::process::CommandExt;
@@ -79,8 +81,12 @@ enum Cmd {
         thread: Option<String>,
         /// Remove it even when work would be lost: changed files, and
         /// commits that are on no remote
-        #[arg(long, requires = "thread")]
+        #[arg(long)]
         force: bool,
+        /// Settle and delete the thread that owns this Rex session. It is
+        /// left open when work would be lost
+        #[arg(long, conflicts_with_all = ["thread", "dry_run"])]
+        session: Option<String>,
         /// Say what would be removed, and remove nothing
         #[arg(long)]
         dry_run: bool,
@@ -96,7 +102,15 @@ enum Cmd {
         /// pull request, the agent's last message, with tabs between
         #[arg(long, conflicts_with = "json")]
         porcelain: bool,
+        /// Stay open and show the list as it changes, with keys to open,
+        /// settle, and delete a thread, until Ctrl-C
+        #[arg(short, long, conflicts_with_all = ["json", "porcelain"])]
+        watch: bool,
     },
+    /// Make the home session if there is none, and print it: the session
+    /// to be in when no thread has you, with the live thread list beside
+    /// the command of the config's [home]
+    Home,
     /// List the projects on this machine: name and path, with a tab between
     Projects,
     /// Print the settings a new thread in a project would get, and the model menu
@@ -234,8 +248,12 @@ fn run(cli: Cli) -> Result<()> {
         },
         Cmd::Issues { porcelain } => issues(porcelain),
         Cmd::Sync => sync(),
-        Cmd::Clean { thread, force, dry_run } => clean(thread.as_deref(), force, dry_run),
-        Cmd::List { states, json, porcelain } => list(&states, json, porcelain),
+        Cmd::Clean { session: Some(session), force, .. } => clean_session(&session, force),
+        Cmd::Clean { thread: None, force: true, .. } => bail!("--force needs a thread or --session"),
+        Cmd::Clean { thread, force, dry_run, .. } => clean(thread.as_deref(), force, dry_run),
+        Cmd::List { states, watch: true, .. } => tui::run(&states),
+        Cmd::List { states, json, porcelain, .. } => list(&states, json, porcelain),
+        Cmd::Home => home::open(),
         Cmd::Projects => projects(),
         Cmd::Options { project } => options(project),
         Cmd::Settle { thread, session } => match session {
@@ -957,6 +975,11 @@ pub fn settle(mut thread: Thread) -> Result<()> {
     store::save(&mut thread)?;
     println!("settled {}", thread.id());
     if let Some(session) = session {
+        // The last session leaves the home session behind it, so that the
+        // machine still has one to be in. The settle does not wait on it.
+        if let Err(err) = home::ensure_before_closing(&session) {
+            eprintln!("trex: the home session was not made: {err:#}");
+        }
         rex::kill_session(&session)?;
     }
     Ok(())
@@ -1039,6 +1062,20 @@ fn clean_one(thread: &Thread, force: bool, dry_run: bool) -> Result<()> {
     let verb = if dry_run { "would remove" } else { "removed" };
     println!("{verb} {}: {}", thread.id(), removed.join(", "));
     Ok(())
+}
+
+/// Settles and deletes the thread of a session. What would be lost is
+/// looked for first, so that a refusal leaves the thread open.
+fn clean_session(session: &str, force: bool) -> Result<()> {
+    let mut thread = store::find_by_session(session)?;
+    if !force {
+        if let Some(risk) = work_at_risk(&thread)? {
+            bail!("{}: {risk}; pass --force to remove it anyway", thread.id());
+        }
+    }
+    settle(thread.clone())?;
+    thread.state = State::Settled;
+    clean_one(&thread, force, false)
 }
 
 fn clean(name: Option<&str>, force: bool, dry_run: bool) -> Result<()> {

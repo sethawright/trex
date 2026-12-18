@@ -22,6 +22,10 @@
 //! [routines.triage]             # your own values for one routine's keys
 //! host = "studio"
 //!
+//! [home]                       # the session `trex home` makes
+//! dir = "~/notes"              # where it starts [default: your home folder]
+//! command = ["nvim", "index.md"]   # its left pane [default: a shell]
+//!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
 //! key_command = ["op", "read", "op://Private/Linear API key/credential"]
@@ -83,6 +87,8 @@ pub struct Config {
     projects: HashMap<String, Settings>,
     #[serde(default)]
     pub linear: Linear,
+    #[serde(default)]
+    pub home: Home,
     /// Settings for each agent, by its name: claude, codex, pi.
     #[serde(default)]
     agents: HashMap<String, AgentSettings>,
@@ -93,6 +99,16 @@ pub struct AgentSettings {
     /// Arguments added each time trex starts the agent, before its own.
     #[serde(default)]
     pub args: Vec<String>,
+}
+
+/// The home session: where you are when no thread has you.
+#[derive(Debug, Default, Deserialize)]
+pub struct Home {
+    /// The folder its terminals start in. Unset: your home folder.
+    dir: Option<String>,
+    /// What its left pane runs, with a shell after it. Empty: a shell.
+    #[serde(default)]
+    pub command: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -220,6 +236,13 @@ impl Config {
     /// What `[routines.NAME]` sets for the routine called `name`.
     pub fn routine_keys(&self, name: &str) -> Option<&toml::Table> {
         self.routines.get(name)
+    }
+
+    pub fn home_dir(&self) -> Result<PathBuf> {
+        match &self.home.dir {
+            Some(dir) => expand(dir),
+            None => store::home(),
+        }
     }
 
     pub fn scratch_dir(&self) -> Result<PathBuf> {

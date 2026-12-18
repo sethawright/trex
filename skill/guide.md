@@ -22,6 +22,10 @@ state, except to settle or reopen a thread.
 ```sh
 trex list                    # every thread: state, ID, agent, title
 trex list attn working       # only those states
+trex home                    # the home session, made if there is none: the
+                             # user's notes and the live list. Not a thread
+# `trex list --watch` is that live list. It is for a person: it takes
+# keys and does not end. Do not run it to read the threads.
 trex list --json             # all fields: workspace, branch, rex_session,
                              # agent_block, last_message, issue, pr, routine
 trex projects                # the projects trex can find: name, path
@@ -285,7 +289,9 @@ trex.setup{ prefix = "ctrl+f", host = "studio" }
 | `i` | `trex_new_issue` | New thread from an open Linear issue |
 | `t` | `trex_threads` | Go to a thread, those at attn first |
 | `a` `w` `s` | `trex_threads_attn`, `_working`, `_settled` | Go to a thread in that state. A settled one is reopened |
-| `d` | `trex_settle` | Settle the thread of the focused session |
+| `d` | `trex_settle` | Settle the thread of the focused session, and go to the home session |
+| `h` | `trex_home` | Go to the home session |
+| `shift+d` | `trex_delete_current` | Settle and delete the thread of the focused session. Asks first when work would be lost |
 | `x` | `trex_delete` | Delete a settled thread. Asks again when work would be lost |
 | `r` | `trex_routines` | Routines: new, run now, edit, enable, disable, delete |
 

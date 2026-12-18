@@ -75,6 +75,40 @@ pub fn session_labels() -> Result<std::collections::HashMap<String, String>> {
         .collect())
 }
 
+/// The ID of the session labeled `label`, if there is one.
+pub fn session_by_label(label: &str) -> Result<Option<String>> {
+    Ok(session_labels()?.into_iter().find(|(_, l)| l == label).map(|(id, _)| id))
+}
+
+/// Puts a terminal that runs `command` in `cwd` on the right of `block`,
+/// with `ratio` percent of the width. The focus stays where it is.
+pub fn split(session_id: &str, block: &str, cwd: &Path, label: &str, ratio: u8, command: &[String]) -> Result<()> {
+    let cwd = cwd.to_str().context("the path is not UTF-8")?;
+    let ratio = ratio.to_string();
+    let mut args = vec![
+        "split", "-s", session_id, "-b", block, "--split=right", "--ratio", &ratio, "--focus=false", "--label", label,
+        "--cwd", cwd, "--",
+    ];
+    args.extend(command.iter().map(String::as_str));
+    rex(&args).map(|_| ())
+}
+
+/// The client that owns a terminal: the app in front of it, as far as Rex
+/// knows. None when no client does.
+pub fn block_owner(block: &str) -> Result<Option<String>> {
+    let out = rex(&["block", "call", "-b", block, "size"])?;
+    let reply: Value = serde_json::from_str(&out).context("size did not print JSON")?;
+    Ok(reply.get("owner").and_then(Value::as_str).filter(|o| !o.is_empty()).map(str::to_string))
+}
+
+/// Has the app `client` perform `action`: one of its own, or one of
+/// init.lua, whose questions and jumps then go to that app.
+pub fn client_do(client: &str, action: &str, args: &[String]) -> Result<()> {
+    let mut argv = vec!["-C", client, "--timeout", "10m", "do", action];
+    argv.extend(args.iter().map(String::as_str));
+    rex(&argv).map(|_| ())
+}
+
 pub fn rename_session(session_id: &str, label: &str) -> Result<()> {
     rex(&["session", "rename", session_id, label]).map(|_| ())
 }

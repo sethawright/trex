@@ -664,8 +664,25 @@ function T.routines(ctx)
   end
 end
 
+-- Goes to the home session of the machine with the focused session. trex
+-- makes the session when there is none.
+function T.home(ctx)
+  local host = hosts(ctx)[1]
+  local lines = trex(ctx, host, { "home" })
+  show(ctx, host, lines[#lines])
+end
+
+-- Settles the thread of the focused session, and goes to the home session.
+-- The home session is made first: trex on another machine runs in a session
+-- that stays open, and the thread's session can be the only one there.
 function T.settle(ctx)
-  trex(ctx, hosts(ctx)[1], { "settle", "--session", ctx.session_id }, nil, ctx.session_id)
+  local host = hosts(ctx)[1]
+  local ok, lines = pcall(trex, ctx, host, { "home" })
+  trex(ctx, host, { "settle", "--session", ctx.session_id }, nil, ctx.session_id)
+  -- The thread is settled by now, so a jump that fails is not an error.
+  if ok then
+    pcall(show, ctx, host, lines[#lines])
+  end
 end
 
 -- Deletes a settled thread picked from every machine: its worktree, its
@@ -720,6 +737,37 @@ function T.delete(ctx)
   end
 end
 
+-- Settles and deletes the thread of the focused session, and goes to the
+-- home session. When work would be lost, the thread stays open and the
+-- question is asked with what is at risk.
+function T.delete_current(ctx)
+  local host = hosts(ctx)[1]
+  local home, lines = pcall(trex, ctx, host, { "home" })
+  local argv = { "clean", "--session", ctx.session_id }
+  local ok, err = pcall(trex, ctx, host, argv, 30, ctx.session_id)
+  if not ok then
+    local risk = tostring(err):match("^(.*); pass %-%-force")
+    if risk == nil then
+      error(err, 0)
+    end
+    local answer = rex.ui.pick{
+      title = "Work would be lost",
+      items = {
+        { id = "keep", title = "Keep the thread", subtitle = risk },
+        { id = "force", title = "Delete it anyway", subtitle = "The work cannot be recovered" },
+      },
+    }
+    if answer ~= "force" then
+      return
+    end
+    argv[#argv + 1] = "--force"
+    trex(ctx, host, argv, 30, ctx.session_id)
+  end
+  if home then
+    pcall(show, ctx, host, lines[#lines])
+  end
+end
+
 -- The suggested keys, each pressed after the prefix.
 T.keys = {
   n = "trex_new",
@@ -730,6 +778,8 @@ T.keys = {
   w = "trex_threads_working",
   s = "trex_threads_settled",
   d = "trex_settle",
+  ["shift+d"] = "trex_delete_current",
+  h = "trex_home",
   x = "trex_delete",
   r = "trex_routines",
 }
@@ -791,6 +841,20 @@ function T.setup(opts)
     title = "Thread: Routines…",
     run = function(ctx)
       T.routines(ctx)
+    end,
+  }
+  rex.action{
+    name = "trex_delete_current",
+    title = "Thread: Delete This Thread",
+    run = function(ctx)
+      T.delete_current(ctx)
+    end,
+  }
+  rex.action{
+    name = "trex_home",
+    title = "Thread: Go Home",
+    run = function(ctx)
+      T.home(ctx)
     end,
   }
   rex.action{
