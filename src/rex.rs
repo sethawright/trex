@@ -96,14 +96,31 @@ pub fn split(session_id: &str, block: &str, side: &str, cwd: &Path, label: &str,
     reply["block_ids"][0].as_str().map(str::to_string).with_context(|| format!("rex split named no terminal: {}", out.trim()))
 }
 
-/// The window of a session that is labeled `label`, or else its first.
-pub fn window(session_id: &str, label: &str) -> Result<Option<String>> {
+fn windows(session_id: &str) -> Result<Vec<Value>> {
     let out = rex(&["session", "inspect", session_id, "--json"])?;
     let reply: Value = serde_json::from_str(&out).context("rex session inspect did not print JSON")?;
-    let windows = reply.get("windows").and_then(Value::as_array).cloned().unwrap_or_default();
-    let id = |w: &Value| w.get("window_id").and_then(Value::as_str).map(str::to_string);
+    Ok(reply.get("windows").and_then(Value::as_array).cloned().unwrap_or_default())
+}
+
+/// The window of a session that is labeled `label`, if it has one.
+pub fn window(session_id: &str, label: &str) -> Result<Option<String>> {
+    let windows = windows(session_id)?;
     let named = windows.iter().find(|w| w.get("label").and_then(Value::as_str) == Some(label));
-    Ok(named.or(windows.first()).and_then(id))
+    Ok(named.and_then(|w| w.get("window_id").and_then(Value::as_str).map(str::to_string)))
+}
+
+/// Adds a window labeled `label` to a session, whose one terminal runs
+/// `command` in `cwd`. The active window stays as it is. Returns the
+/// terminal.
+pub fn new_window(session_id: &str, label: &str, cwd: &Path, command: &[String]) -> Result<String> {
+    let cwd = cwd.to_str().context("the path is not UTF-8")?;
+    let mut args = vec!["window", "new", "-s", session_id, label, "--cwd", cwd, "--focus=false", "--json", "--"];
+    args.extend(command.iter().map(String::as_str));
+    rex(&args)?;
+    let windows = windows(session_id)?;
+    let made = windows.iter().rev().find(|w| w.get("label").and_then(Value::as_str) == Some(label));
+    made.and_then(|w| w.get("focused_block_id").and_then(Value::as_str).map(str::to_string))
+        .context("the new window has no terminal")
 }
 
 /// The terminals of a session: the ID and the label of each.

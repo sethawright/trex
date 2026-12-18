@@ -10,15 +10,28 @@ use crate::rex;
 /// The session's label. The session is found by it.
 pub const LABEL: &str = "home";
 
-/// The home session's ID. The session is made when there is none.
+/// The home session's ID. The session is made when there is none, and
+/// its home window when that is gone.
 pub fn ensure() -> Result<String> {
-    if let Some(id) = rex::session_by_label(LABEL)? {
-        return Ok(id);
+    let found = rex::session_by_label(LABEL)?;
+    if let Some(id) = &found {
+        if rex::window(id, LABEL)?.is_some() {
+            return Ok(id.clone());
+        }
     }
     let config = Config::load()?;
     let dir = config.home_dir()?;
     // A shell follows the command, so that the pane outlives the editor.
-    let session = rex::new_session(LABEL, LABEL, &dir, &with_shell(&config.home.command))?;
+    let first = with_shell(&config.home.command);
+    let session = match found {
+        // The session is there with other windows of yours, and its home
+        // window was closed: the window is made again beside them.
+        Some(session_id) => {
+            let block_id = rex::new_window(&session_id, LABEL, &dir, &first)?;
+            rex::Session { session_id, block_id }
+        }
+        None => rex::new_session(LABEL, LABEL, &dir, &first)?,
+    };
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
     let panels = config.home.panels();
