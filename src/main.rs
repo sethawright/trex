@@ -947,7 +947,18 @@ fn status() -> Result<()> {
     println!("{}", install::status()?);
     println!("watcher log: {}", install::log_path()?.display());
     println!("host: {}", routine::host_name());
-    println!("default host: {}", Config::load()?.default_host.as_deref().unwrap_or("none: the machine of the focused session"));
+    let default_host = match Config::load()?.default_host {
+        None => "none: the machine of the focused session".to_string(),
+        // The name is either another machine's in `rex hosts`, or it is
+        // meant for this one. A wrong name looks like the second.
+        Some(host) => match rex::hosts() {
+            Ok(hosts) if hosts.contains(&host) => format!("{host}, another machine"),
+            Ok(hosts) if hosts.is_empty() => format!("{host}: not in rex hosts, so this machine"),
+            Ok(hosts) => format!("{host}: not in rex hosts ({}), so this machine", hosts.join(", ")),
+            Err(_) => host,
+        },
+    };
+    println!("default host: {default_host}");
     println!("routines log: {}", install::routines_log()?.display());
     println!("config: {}", config::path()?.display());
     println!("threads: {}", store::state_dir()?.join("threads").display());

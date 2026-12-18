@@ -124,9 +124,21 @@ pub fn quick_session() -> Result<Option<String>> {
     rex::session_by_label(QUICK)
 }
 
+/// True when the config's `default_host` names another machine: the home
+/// session is there, and this machine makes none unasked.
+fn home_is_elsewhere() -> bool {
+    let Ok(Some(host)) = Config::load().map(|c| c.default_host) else {
+        return false;
+    };
+    rex::hosts().is_ok_and(|hosts| hosts.contains(&host))
+}
+
 /// Makes the home session when closing `closing` would leave no session.
 /// The quick terminal is not a session to be in.
 pub fn ensure_before_closing(closing: &str) -> Result<()> {
+    if home_is_elsewhere() {
+        return Ok(());
+    }
     if rex::session_labels()?.iter().all(|(id, label)| id == closing || label == QUICK) {
         ensure()?;
     }
@@ -136,6 +148,9 @@ pub fn ensure_before_closing(closing: &str) -> Result<()> {
 /// Makes the home session when Rex has no session but the quick
 /// terminal's. A list that Rex did not give is an error, and makes nothing.
 pub fn ensure_if_none() -> Result<()> {
+    if home_is_elsewhere() {
+        return Ok(());
+    }
     if rex::session_labels()?.values().all(|label| label == QUICK) {
         ensure()?;
     }

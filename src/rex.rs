@@ -117,6 +117,13 @@ pub fn blocks(session_id: &str) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// The labels of the other machines this one knows, as `rex hosts` has them.
+pub fn hosts() -> Result<Vec<String>> {
+    let reply: Value = serde_json::from_str(&rex(&["hosts", "--json"])?).context("rex hosts did not print JSON")?;
+    let hosts = reply.get("hosts").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(hosts.iter().filter_map(|h| h.get("label").and_then(Value::as_str).map(str::to_string)).collect())
+}
+
 /// Opens a URL on the machine of the app in front of this terminal.
 pub fn open(url: &str) -> Result<()> {
     rex(&["open", url]).map(|_| ())

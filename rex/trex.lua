@@ -107,9 +107,9 @@ local trex
 -- machine of the focused session.
 local function default_host(ctx)
   local list = hosts(ctx)
-  if T.host == nil and not T.host_asked then
-    -- Asked once. A trex too old to know the question gives no host.
-    T.host_asked = true
+  if T.host == nil then
+    -- Asked until there is an answer: a trex too old to know the
+    -- question gives none, and it can be made new while the app runs.
     local ok, lines = pcall(trex, ctx, { key = "", name = LOCAL_NAME }, { "host" })
     if ok and lines[1] ~= nil and lines[1] ~= "" then
       T.host = lines[1]
@@ -772,7 +772,6 @@ T.keys = {
 function T.setup(opts)
   opts = opts or {}
   T.host = opts.host
-  T.host_asked = false
   rex.action{
     name = "trex_new",
     title = "Thread: New…",
