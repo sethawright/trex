@@ -96,6 +96,10 @@ pub struct Usage {
     /// limit that is reached, for one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// What else there is to say of the use, for an agent whose provider
+    /// has no windows: the tokens of the last day and week.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub info: Vec<String>,
 }
 
 fn claude_file() -> Result<PathBuf> {
@@ -150,7 +154,7 @@ impl Kept {
             .collect();
         others.sort_by_key(|w| w.name());
         windows.extend(others);
-        Usage { windows, as_of: self.as_of, notes: Vec::new() }
+        Usage { windows, as_of: self.as_of, notes: Vec::new(), info: Vec::new() }
     }
 }
 
@@ -276,7 +280,7 @@ fn from_claude_answer(answer: &Value, now: DateTime<Utc>) -> Option<Usage> {
             notes.push("credit limit reached".to_string());
         }
     }
-    (!windows.is_empty()).then_some(Usage { windows, as_of: now, notes })
+    (!windows.is_empty()).then_some(Usage { windows, as_of: now, notes, info: Vec::new() })
 }
 
 /// Asks Anthropic for the limits and keeps the answer. curl reads the
@@ -398,7 +402,7 @@ fn from_codex_line(line: &str) -> Option<Usage> {
             None => "credits in use".to_string(),
         });
     }
-    (!windows.is_empty()).then_some(Usage { windows, as_of, notes })
+    (!windows.is_empty()).then_some(Usage { windows, as_of, notes, info: Vec::new() })
 }
 
 /// The end of a file, from the start of a line: a session's file is long,
@@ -460,9 +464,85 @@ pub fn codex() -> Option<Usage> {
     codex_in(&home.join("sessions"))
 }
 
+/// `950`, `24k`, `1.9M`: a count of tokens, short.
+fn count(tokens: u64) -> String {
+    match tokens {
+        0..=999 => tokens.to_string(),
+        1_000..=99_999 => format!("{:.1}k", tokens as f64 / 1e3).replace(".0k", "k"),
+        100_000..=999_999 => format!("{}k", tokens / 1000),
+        _ => format!("{:.1}M", tokens as f64 / 1e6),
+    }
+}
+
+/// Every `.jsonl` file under `dir` that was written since `since`.
+fn session_files(dir: &Path, since: std::time::SystemTime, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            session_files(&path, since, found);
+        } else if path.extension().is_some_and(|e| e == "jsonl") && meta.modified().is_ok_and(|m| m >= since) {
+            found.push(path);
+        }
+    }
+}
+
+/// The tokens that Pi's agents used in the last day and the last week, from
+/// the files of Pi's sessions. Pi's providers give no windows of a plan,
+/// so the tokens are what there is. An answer that a forked session copied
+/// counts once.
+fn pi_in(sessions: &Path, now: DateTime<Utc>) -> Option<Usage> {
+    if !sessions.is_dir() {
+        return None;
+    }
+    let week = now.timestamp_millis() - 7 * 86_400_000;
+    let day = now.timestamp_millis() - 86_400_000;
+    let mut files = Vec::new();
+    session_files(sessions, std::time::UNIX_EPOCH + std::time::Duration::from_millis(week.max(0) as u64), &mut files);
+    let mut seen = std::collections::HashSet::new();
+    let (mut in_day, mut in_week, mut last) = (0u64, 0u64, 0i64);
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for line in text.lines().filter(|l| l.contains("\"usage\"")) {
+            let Ok(entry) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            let message = &entry["message"];
+            if entry["type"] != "message" || message["role"] != "assistant" {
+                continue;
+            }
+            let at = message["timestamp"].as_i64().or_else(|| {
+                DateTime::parse_from_rfc3339(entry["timestamp"].as_str()?).ok().map(|t| t.timestamp_millis())
+            });
+            let (Some(at), Some(tokens)) = (at, message.pointer("/usage/totalTokens").and_then(Value::as_u64)) else {
+                continue;
+            };
+            if at < week || at > now.timestamp_millis() || !seen.insert((entry["id"].as_str().unwrap_or("").to_string(), at, tokens)) {
+                continue;
+            }
+            in_week += tokens;
+            if at >= day {
+                in_day += tokens;
+            }
+            last = last.max(at);
+        }
+    }
+    let as_of = DateTime::from_timestamp_millis(last).filter(|_| last > 0).unwrap_or(now);
+    let info = vec![format!("tokens  24h {}  7d {}", count(in_day), count(in_week))];
+    Some(Usage { windows: Vec::new(), as_of, notes: Vec::new(), info })
+}
+
+pub fn pi() -> Option<Usage> {
+    pi_in(&store::home().ok()?.join(".pi/agent/sessions"), Utc::now())
+}
+
 /// Each agent by its name, with what it last said of its limits.
 pub fn all() -> Vec<(&'static str, Option<Usage>)> {
-    vec![("claude", claude()), ("codex", codex())]
+    vec![("claude", claude()), ("codex", codex()), ("pi", pi())]
 }
 
 #[cfg(test)]
@@ -591,12 +671,14 @@ mod tests {
             windows: vec![window(None, 300, 7.0), window(None, 10080, 38.0), window(Some("fable"), 10080, 75.0)],
             as_of: at("2026-12-18T12:00:00Z"),
             notes: vec![],
+            info: vec![],
         };
         let given = |time: &str| Usage {
             // The five hours were not given: that window has no time.
             windows: vec![Window { resets_at: 0, ..window(None, 300, 0.0) }, window(None, 10080, 40.0)],
             as_of: at(time),
             notes: vec![],
+            info: vec![],
         };
         let merged = merge(Some(asked.clone()), Some(given("2026-12-18T12:03:00Z"))).unwrap();
         assert_eq!(merged.windows.iter().map(|w| w.used).collect::<Vec<_>>(), [7.0, 40.0, 75.0]);
@@ -605,5 +687,33 @@ mod tests {
         assert_eq!(merge(Some(asked.clone()), Some(given("2026-12-18T11:00:00Z"))), Some(asked.clone()));
         assert_eq!(merge(None, Some(given("2026-12-18T11:00:00Z"))).unwrap().windows.len(), 2);
         assert_eq!(merge(Some(asked.clone()), None), Some(asked));
+    }
+
+    #[test]
+    fn counts_the_tokens_of_pi() {
+        let now = at("2026-12-18T12:00:00Z");
+        let dir = std::env::temp_dir().join(format!("trex-pi-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("project")).unwrap();
+        let line = |id: &str, time: &str, tokens: u64| {
+            let ms = at(time).timestamp_millis();
+            format!(r#"{{"type":"message","id":"{id}","timestamp":"{time}","message":{{"role":"assistant","provider":"ctm-pi","usage":{{"totalTokens":{tokens}}},"timestamp":{ms}}}}}"#)
+        };
+        let lines = [
+            line("a", "2026-12-18T11:00:00Z", 1500),
+            line("b", "2026-12-15T11:00:00Z", 250_000),
+            // More than a week old, and not counted.
+            line("c", "2026-12-01T11:00:00Z", 9_000_000),
+            r#"{"type":"message","id":"d","message":{"role":"user","usage":{"totalTokens":5}}}"#.to_string(),
+        ];
+        std::fs::write(dir.join("project/one.jsonl"), lines.join("\n")).unwrap();
+        // A fork has the first answer again.
+        std::fs::write(dir.join("project/fork.jsonl"), line("a", "2026-12-18T11:00:00Z", 1500)).unwrap();
+        let usage = pi_in(&dir, now).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(usage.info, ["tokens  24h 1.5k  7d 251k"]);
+        assert_eq!(usage.as_of, at("2026-12-18T11:00:00Z"));
+        assert!(usage.windows.is_empty());
+        assert_eq!(pi_in(Path::new("/nonexistent/pi"), now), None);
+        assert_eq!([count(950), count(24_000), count(1_900_000)], ["950", "24k", "1.9M"]);
     }
 }

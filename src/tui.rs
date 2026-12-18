@@ -544,6 +544,13 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
         }
         rows.push((left, right));
     }
+    // An agent with no windows: what it used.
+    for info in &usage.info {
+        let mut left: Vec<Span> = name(rows.is_empty()).into_iter().collect();
+        left.push(Span::raw(info.clone()));
+        let none = if style.short { "" } else { "no plan limit" };
+        rows.push((left, vec![Span::styled(none, dim())]));
+    }
     // What stops the work or costs more.
     for note in &usage.notes {
         let mut left: Vec<Span> = name(rows.is_empty()).into_iter().collect();
@@ -1387,9 +1394,10 @@ mod tests {
                     ],
                     as_of: now,
                     notes: Vec::new(),
+                    info: Vec::new(),
                 }),
             ),
-            ("codex", Some(Usage { windows: vec![window(10080, 16.0, -5)], as_of: at("2026-12-18T09:00:00Z"), notes: vec!["spend limit reached".into()] })),
+            ("codex", Some(Usage { windows: vec![window(10080, 16.0, -5)], as_of: at("2026-12-18T09:00:00Z"), notes: vec!["spend limit reached".into()], info: Vec::new() })),
         ];
         // A box for each agent, side by side.
         assert_eq!(

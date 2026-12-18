@@ -347,6 +347,10 @@ of one model, such as `fable`, and `credits`: the usage credits that pay for
 work past the plan, with the money used and the month's limit. trex does not
 renew the token; Claude Code does when it is used.
 
+- **Pi** has no plan with windows: its providers give none. Its line has
+  the tokens of the last day and the last week, from the files of its
+  sessions.
+
 `read 3h ago` on a line says that the agent was not used for that long.
 
 Claude's five hours and week are always there: `not open` says that Claude
