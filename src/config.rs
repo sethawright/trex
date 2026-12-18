@@ -5,6 +5,7 @@
 //! ```toml
 //! project_dirs = ["~/work", "~/code"]   # where `--project NAME` looks
 //! scratch_dir = "~/scratch"              # where threads with no project work
+//! default_host = "studio"                # new threads and home go there
 //! models = ["claude/claude-opus-5-5", "codex"]   # the menu a picker offers
 //! routine_dirs = ["~/work/team-tools/routines"]  # more folders of routines
 //!
@@ -78,6 +79,10 @@ pub struct Config {
     #[serde(default)]
     project_dirs: Vec<String>,
     scratch_dir: Option<String>,
+    /// The machine for new threads, routines, and the home session, from
+    /// any machine: a name from `rex hosts`. Unset, or on that machine
+    /// itself: the machine of the focused session.
+    pub default_host: Option<String>,
     /// More folders that hold routine files, after `routines` beside this
     /// file: a checkout that a team shares, for one.
     #[serde(default)]

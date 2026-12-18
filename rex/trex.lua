@@ -98,11 +98,23 @@ local function hosts(ctx)
   return list
 end
 
--- The machine that a new thread and the routines menu use: the `host` given
--- to setup, when this app knows a machine by that name. Otherwise the
+-- Declared here, defined below: default_host asks trex for the config.
+local trex
+
+-- The machine that a new thread, the routines menu, and the home session
+-- use: the `host` given to setup, or else `default_host` of the trex config
+-- on this Mac, when this app knows a machine by that name. Otherwise the
 -- machine of the focused session.
 local function default_host(ctx)
   local list = hosts(ctx)
+  if T.host == nil and not T.host_asked then
+    -- Asked once. A trex too old to know the question gives no host.
+    T.host_asked = true
+    local ok, lines = pcall(trex, ctx, { key = "", name = LOCAL_NAME }, { "host" })
+    if ok and lines[1] ~= nil and lines[1] ~= "" then
+      T.host = lines[1]
+    end
+  end
   for _, host in ipairs(list) do
     if T.host ~= nil and host.name == T.host then
       return host
@@ -142,7 +154,7 @@ end
 -- Runs trex on `host` with `argv` and returns the lines it printed. A trex
 -- that fails, or is not there, is an error with what it printed. `closing` is
 -- a session that the command closes, so the command must not run in it.
-local function trex(ctx, host, argv, seconds, closing)
+trex = function(ctx, host, argv, seconds, closing)
   seconds = seconds or 15
   local wrapped = "echo @@begin; " .. TREX .. "\necho @@end"
   local text
@@ -753,12 +765,14 @@ T.keys = {
 
 -- Defines the actions. `opts` is optional:
 --   prefix  a key, such as "ctrl+f": bind the suggested keys behind it
---   host    the machine for new threads and routines: a name from
---           `rex hosts`. Left out, or on that machine itself, it is the
---           machine of the focused session
+--   host    the machine for new threads, routines, and the home session: a
+--           name from `rex hosts`. Left out, it is `default_host` of the
+--           trex config. With neither, or on that machine itself, it is
+--           the machine of the focused session
 function T.setup(opts)
   opts = opts or {}
   T.host = opts.host
+  T.host_asked = false
   rex.action{
     name = "trex_new",
     title = "Thread: New…",

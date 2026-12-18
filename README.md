@@ -198,16 +198,19 @@ needs trex installed.
 To go to a thread on another machine, the Rex app you use must have
 [Remote Control turned on](#more-than-one-mac-turn-on-remote-control).
 
-A new thread, and the routines menu, use the machine of the focused session.
-To send them to one machine from wherever you are, name it as `host`, by
-its name in `rex hosts`:
+A new thread, the routines menu, and the home session use the machine of
+the focused session. To send them to one machine from wherever you are,
+name it in the config as `default_host`, by its name in `rex hosts`:
 
-```lua
-trex.setup{ prefix = "ctrl+f", host = "studio" }
+```toml
+default_host = "studio"
 ```
 
-On that machine itself, where the name is not in `rex hosts`, `host` does
-nothing: new threads are local there. "New with options" still asks which
+`host` in `trex.setup{ host = "studio" }` does the same for one Rex config,
+and wins over the config file.
+
+On that machine itself, where the name is not in `rex hosts`, the name does
+nothing: new threads and the home session are local there. "New with options" still asks which
 machine.
 
 ## Configure
@@ -219,6 +222,7 @@ what trex does unasked.
 ```toml
 project_dirs = ["~/work", "~/code"]   # where --project NAME looks
 scratch_dir = "~/scratch"             # where threads with no project work
+default_host = "studio"               # new threads and home go there, from any machine
 routine_dirs = ["~/work/team-tools/routines"]   # more folders of routines
 
 # The menu a picker offers. trex adds the models that Codex and Pi list.

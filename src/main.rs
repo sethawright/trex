@@ -120,6 +120,9 @@ enum Cmd {
     Home,
     /// List the projects on this machine: name and path, with a tab between
     Projects,
+    /// Print the config's default_host, or nothing when there is none
+    #[command(hide = true)]
+    Host,
     /// Print the settings a new thread in a project would get, and the model menu
     Options {
         /// The project's name [default: a thread with no project]
@@ -263,6 +266,10 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::List { states, json, porcelain, .. } => list(&states, json, porcelain),
         Cmd::Home => home::open(),
         Cmd::Projects => projects(),
+        Cmd::Host => {
+            println!("{}", Config::load()?.default_host.unwrap_or_default());
+            Ok(())
+        }
         Cmd::Options { project } => options(project),
         Cmd::Settle { thread, session } => match session {
             Some(session) => settle(store::find_by_session(&session)?),
@@ -940,6 +947,7 @@ fn status() -> Result<()> {
     println!("{}", install::status()?);
     println!("watcher log: {}", install::log_path()?.display());
     println!("host: {}", routine::host_name());
+    println!("default host: {}", Config::load()?.default_host.as_deref().unwrap_or("none: the machine of the focused session"));
     println!("routines log: {}", install::routines_log()?.display());
     println!("config: {}", config::path()?.display());
     println!("threads: {}", store::state_dir()?.join("threads").display());
