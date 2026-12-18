@@ -104,6 +104,7 @@ What the agent is told at each run.
 """
 project = "api"     # left out: no project
 continue = true     # left out: a new thread each run
+fresh = true        # with continue: a new conversation each run
 host = "MACHINE"    # the machine that runs it, as `trex status` prints
 ```
 
@@ -142,6 +143,9 @@ Do this when the user asks for something to happen on a schedule.
      needs no repo, such as a look at a mailbox or an issue tracker.
    - `continue = true` when each run builds on the one before, such as a
      running log. Leave it out when each run stands alone.
+   - `continue = true` with `fresh = true` when each run stands alone and
+     runs often, such as a check every few minutes: one thread, and a new
+     conversation each run, so the list and the context stay small.
    - `host`: the machine that is to run it, as its `trex status` prints.
      Write it always. Without it, every machine that shares the config
      folder runs the routine.

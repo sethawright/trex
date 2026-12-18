@@ -460,7 +460,7 @@ fn routine_run(name: &str, scheduled: bool) -> Result<()> {
     // new one named after it.
     let earlier = store::all()?.into_iter().filter(|t| t.routine.as_deref() == Some(name)).max_by(|a, b| a.created_at.cmp(&b.created_at));
     let thread = match (routine.continues, earlier) {
-        (true, Some(thread)) => match continue_run(thread, &routine.prompt)? {
+        (true, Some(thread)) => match continue_run(thread, &routine.prompt, routine.fresh)? {
             Some(thread) => thread,
             None => {
                 println!("{}\t{name}\tskipped: the agent is busy or waits for you", store::now());
@@ -483,8 +483,9 @@ fn routine_run(name: &str, scheduled: bool) -> Result<()> {
 
 /// Sends the prompt to the thread's agent as a new unattended run. None
 /// when the agent is at work or waits for an answer: the prompt would land
-/// in the middle of that.
-fn continue_run(mut thread: Thread, prompt: &str) -> Result<Option<Thread>> {
+/// in the middle of that. `fresh` starts a new conversation for the run: the
+/// thread stays, and the agent knows nothing of the runs before.
+fn continue_run(mut thread: Thread, prompt: &str, fresh: bool) -> Result<Option<Thread>> {
     let live = match (live_session(&thread)?, &thread.agent_block) {
         (Some(session), Some(block)) => Some((session.to_string(), block.clone())),
         _ => None,
@@ -499,9 +500,23 @@ fn continue_run(mut thread: Thread, prompt: &str) -> Result<Option<Thread>> {
     if matches!(reported.as_deref(), Some("working") | Some("blocked")) {
         return Ok(None);
     }
-    thread.prompts_before = agent::conversation(&thread).prompts;
     thread.unattended = true;
     thread.state = State::Working;
+    if fresh {
+        if let Some((session, _)) = live {
+            rex::kill_session(&session)?;
+        }
+        // A new ID is a new conversation for Claude and Pi. Codex finds
+        // its conversation by when it began.
+        thread.agent_session = uuid::Uuid::new_v4().to_string();
+        thread.conversation_since = Some(store::now());
+        thread.prompts_before = 0;
+        thread.last_message = None;
+        thread.next_prompt = Some(prompt.to_string());
+        open_session(&mut thread)?;
+        return Ok(Some(thread));
+    }
+    thread.prompts_before = agent::conversation(&thread).prompts;
     match (live, reported) {
         // The agent waits at its prompt: type the message there.
         (Some((session, block)), Some(_)) => {
@@ -667,6 +682,7 @@ fn create(
         agent: settings.agent,
         model: settings.model,
         agent_session: uuid::Uuid::new_v4().to_string(),
+        conversation_since: None,
         // With a prompt the agent starts on it at once. Without one it
         // waits for you.
         state: if prompt.is_some() { State::Working } else { State::Attn },

@@ -10,6 +10,7 @@
 //!                                    # [defaults], which they override
 //! host = "studio"                 # left out: every machine with this file
 //! continue = true                 # left out: each run is a new thread
+//! fresh = true                    # with continue: a new conversation each run
 //! ```
 //!
 //! `trex routine new NAME` makes the file from a template and opens it
@@ -42,6 +43,10 @@ pub struct Routine {
     /// first time. False: each run is a new thread.
     #[serde(default, rename = "continue")]
     pub continues: bool,
+    /// With `continue`: each run starts a new conversation in that one
+    /// thread, so the agent begins with the prompt alone.
+    #[serde(default)]
+    pub fresh: bool,
     #[serde(flatten)]
     pub settings: Settings,
 }
@@ -229,6 +234,10 @@ prompt = """
 
 # true: every run goes to one thread. Left out: a new thread each run.
 # continue = true
+
+# With continue: each run starts a new conversation in that one thread, so
+# the agent remembers nothing of the runs before. Left out: one conversation.
+# fresh = true
 
 # Left out: your defaults.
 # model = "claude/claude-opus-5-5"

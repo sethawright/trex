@@ -124,6 +124,10 @@ pub struct Thread {
     /// A message for the agent the next time its conversation is resumed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_prompt: Option<String>,
+    /// When the thread's conversation began, if that was after the thread
+    /// did: a routine with `fresh` starts a new one at each run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_since: Option<String>,
     /// The agent's last message, as of the last time it stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<String>,

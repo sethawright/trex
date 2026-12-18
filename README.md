@@ -294,6 +294,7 @@ Look over the open pull requests and say what needs me.
 """
 project = "api"        # left out: no project, and a scratch folder
 continue = true        # left out: a new thread each run
+fresh = true           # with continue: a new conversation each run
 model = "claude/claude-opus-5-5"   # model, workspace, and base: left out,
                                    # each comes from your defaults
 host = "studio"        # left out: every machine with this file runs it
@@ -327,7 +328,12 @@ A run is a normal thread with an interactive agent in a Rex session, named
 after the routine and the day, such as `api/triage-1217`. With
 `continue`, every run goes to one thread instead: the prompt is sent to the
 same conversation, which is opened again if it was settled. A run is skipped
-while that thread's agent is at work or waits for your answer.
+while that thread's agent is at work or waits for your answer. With `fresh`
+as well, each run starts a new conversation in that one thread: the agent
+begins with the prompt alone, and the list still shows one thread. Use it
+for a routine that runs often and whose runs stand alone, such as a check
+each few minutes: the conversation does not grow. The earlier conversations
+stay in the agent's own history, but the thread opens only the newest.
 
 When the agent finishes and asked you nothing, the run settles itself. The
 settled list shows what the agent said last, and opening the thread shows

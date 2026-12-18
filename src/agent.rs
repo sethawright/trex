@@ -68,14 +68,15 @@ fn pi_file(thread: &Thread) -> Result<Option<PathBuf>> {
 /// `<codex home>/sessions/<year>/<month>/<day>/rollout-<time>-<ID>.jsonl`,
 /// whose first line holds the ID, the directory, and the start time. The
 /// thread's conversation is the newest one that started in its workspace
-/// after the thread was made. Threads that share a main checkout cannot be
+/// after the thread was made, or after its last fresh start. Threads that share a main checkout cannot be
 /// told apart this way: the newest one there wins.
 fn codex_conversation(thread: &Thread) -> Result<Option<(String, PathBuf)>> {
     let home = match std::env::var_os("CODEX_HOME") {
         Some(dir) => PathBuf::from(dir),
         None => crate::store::home()?.join(".codex"),
     };
-    let since = DateTime::parse_from_rfc3339(&thread.created_at).ok();
+    let since = thread.conversation_since.as_ref().unwrap_or(&thread.created_at);
+    let since = DateTime::parse_from_rfc3339(since).ok();
     let workspace = thread.workspace.canonicalize().unwrap_or_else(|_| thread.workspace.clone());
     let mut newest: Option<(DateTime<chrono::FixedOffset>, String, PathBuf)> = None;
     let mut dirs = vec![home.join("sessions")];
