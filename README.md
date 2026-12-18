@@ -254,6 +254,7 @@ dir = "~/notes"                   # unset: your home folder
 command = ["nvim", "index.md"]    # the left pane; unset: a shell
 above = [["nvim", "todo.md"]]     # more panes above it, one for each command
 below = [["htop"]]                # and below it
+chat = ["claude"]                 # an agent to ask, under the threads; unset: none
 panels = ["threads", "routines"]  # the live panels on the right; unset: both
 split = false                     # true: a Rex pane for each panel
 
@@ -305,6 +306,11 @@ session labelled `home`, and it is not a thread. Its left pane runs the
 `command` of `[home]` in `dir`, with a shell after it. Each command of
 `above` and `below` has a pane of its own over or under that one. Its right side has the live
 panels of `trex tui`.
+
+`chat` is an agent's command, such as `["claude"]`. It runs in a pane on the
+right, under the threads and over the routines, for a question that is not a
+thread's. The pane is as high as the threads, and a shell follows the agent
+when it ends.
 
 `trex home` makes the session when there is none, and prints it. Settling a
 thread from Rex takes you there. The watcher makes it again whenever the

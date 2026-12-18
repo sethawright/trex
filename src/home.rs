@@ -1,6 +1,7 @@
 //! The home session: the one to be in when no thread has you. It is not a
 //! thread. Its left pane runs the config's `[home] command`, and its right
-//! side has the live panels of `trex tui`.
+//! side has the live panels of `trex tui`, with the config's `[home] chat`
+//! among them.
 
 use anyhow::{Context, Result};
 
@@ -34,25 +35,15 @@ pub fn ensure() -> Result<String> {
     };
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
-    let panels = config.home.panels();
-    if config.home.split {
-        // A pane for each panel: the first on the right, the rest below
-        // it. The threads get four parts of the height for each one of
-        // another panel's.
-        let part = |p: &Panel| if *p == Panel::Threads { 4 } else { 1 };
-        let mut beside = session.block_id.clone();
-        for (i, panel) in panels.iter().enumerate() {
-            let command = [trex.clone(), "tui".to_string(), panel.as_str().to_string()];
-            // A pane below takes the share of the panels from it on down.
-            let below: u32 = panels[i..].iter().map(part).sum();
-            let above = part(&panels[i.saturating_sub(1)]);
-            let (side, ratio) = if i == 0 { ("right", 50) } else { ("below", (100 * below / (below + above)) as u8) };
-            beside = rex::split(&session.session_id, &beside, side, &dir, panel.as_str(), ratio, &command)?;
-        }
-    } else {
-        let mut command = vec![trex, "tui".to_string()];
-        command.extend(panels.iter().map(|p| p.as_str().to_string()));
-        rex::split(&session.session_id, &session.block_id, "right", &dir, "trex", 50, &command)?;
+    // The first on the right, the rest below it, each with its share.
+    let column = right_column(&config.home.panels(), config.home.split, &config.home.chat, &trex);
+    let mut beside = session.block_id.clone();
+    for (i, pane) in column.iter().enumerate() {
+        // A pane below takes the share of the panes from it on down.
+        let below: u32 = column[i..].iter().map(|p| p.parts).sum();
+        let above = column[i.saturating_sub(1)].parts;
+        let (side, ratio) = if i == 0 { ("right", 50) } else { ("below", (100 * below / (below + above)) as u8) };
+        beside = rex::split(&session.session_id, &beside, side, &dir, &pane.label, ratio, &pane.command)?;
     }
     // The panes of `above` and `below`, over and under the first one. The
     // panels were put on the right before this, so that they have the
@@ -72,6 +63,39 @@ pub fn ensure() -> Result<String> {
         over = rex::split(&session.session_id, &over, "below", &dir, &pane_label(command), ratio as u8, &with_shell(command))?;
     }
     Ok(session.session_id)
+}
+
+/// A pane of the home session's right side.
+struct Pane {
+    label: String,
+    command: Vec<String>,
+    /// Its share of the height, against the others'.
+    parts: u32,
+}
+
+/// The panes on the right, from the top. With `split`, each panel has a
+/// pane: the threads get four parts of the height for each one of another
+/// panel's. Without it, one pane holds every panel. The chat is as high
+/// as the threads, right under them, or under the first pane when the
+/// threads are not shown.
+fn right_column(panels: &[Panel], split: bool, chat: &[String], trex: &str) -> Vec<Pane> {
+    let tui = |panels: &[Panel]| {
+        let mut command = vec![trex.to_string(), "tui".to_string()];
+        command.extend(panels.iter().map(|p| p.as_str().to_string()));
+        command
+    };
+    let mut column: Vec<Pane> = if split {
+        let parts = |p: &Panel| if *p == Panel::Threads { 4 } else { 1 };
+        panels.iter().map(|p| Pane { label: p.as_str().to_string(), command: tui(&[*p]), parts: parts(p) }).collect()
+    } else {
+        vec![Pane { label: "trex".to_string(), command: tui(panels), parts: 4 }]
+    };
+    if !chat.is_empty() {
+        let under = column.iter().position(|p| p.label == Panel::Threads.as_str()).unwrap_or(0);
+        let pane = Pane { label: "chat".to_string(), command: with_shell(chat), parts: 4 };
+        column.insert((under + 1).min(column.len()), pane);
+    }
+    column
 }
 
 /// `trex home`: the line a script finds the session by, as `new` prints
@@ -168,4 +192,33 @@ pub fn ensure_if_none() -> Result<()> {
         ensure()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(column: &[Pane]) -> Vec<(&str, u32)> {
+        column.iter().map(|p| (p.label.as_str(), p.parts)).collect()
+    }
+
+    #[test]
+    fn the_chat_is_under_the_threads() {
+        let chat = ["claude".to_string()];
+        let both = [Panel::Threads, Panel::Routines];
+        let column = right_column(&both, true, &chat, "trex");
+        assert_eq!(labels(&column), [("threads", 4), ("chat", 4), ("routines", 1)]);
+        assert_eq!(column[0].command, ["trex", "tui", "threads"]);
+        // A shell follows the agent, so that the pane stays.
+        assert_eq!(column[1].command.last().map(String::as_str), Some("claude"));
+        assert_eq!(column[1].command[0], "sh");
+        // One pane for the panels: the chat is under it.
+        let column = right_column(&both, false, &chat, "trex");
+        assert_eq!(labels(&column), [("trex", 4), ("chat", 4)]);
+        assert_eq!(column[0].command, ["trex", "tui", "threads", "routines"]);
+        // No threads: under the first pane.
+        assert_eq!(labels(&right_column(&[Panel::Routines], true, &chat, "trex")), [("routines", 1), ("chat", 4)]);
+        // No chat: as before.
+        assert_eq!(labels(&right_column(&both, true, &[], "trex")), [("threads", 4), ("routines", 1)]);
+    }
 }

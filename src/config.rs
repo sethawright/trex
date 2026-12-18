@@ -36,6 +36,7 @@
 //! command = ["nvim", "index.md"]   # its left pane [default: a shell]
 //! above = [["nvim", "todo.md"]]    # more panes above it, one for each command
 //! below = [["htop"]]               # and below it
+//! chat = ["claude"]            # an agent to ask, under the threads
 //! panels = ["threads", "routines"] # the live panels on the right, in order
 //! split = false                # true: a pane for each panel
 //!
@@ -206,6 +207,10 @@ pub struct Home {
     /// As `below`, for panes above the first, the first listed on top.
     #[serde(default)]
     pub above: Vec<Vec<String>>,
+    /// A quick chat: an agent's command, such as `["claude"]`, in a pane
+    /// on the right, under the threads, with a shell after it. Empty: none.
+    #[serde(default)]
+    pub chat: Vec<String>,
     /// The live panels on its right. Unset: every panel.
     panels: Option<Vec<Panel>>,
     /// True: each panel has a pane of its own, one below the other.
