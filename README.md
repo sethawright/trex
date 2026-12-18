@@ -314,6 +314,10 @@ is empty again.
 ╰──────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
 ```
 
+The panel is drawn for the room it has. With less width, the bars are
+shorter; then one box holds both agents; then the words are shorter, with
+`!` for the limit and `↻` for the reset; and last, the times go under each bar.
+
 `limit in` is there when the use so far in the window, if it goes on at the
 same rate, hits the limit before the window is empty again.
 
@@ -330,6 +334,12 @@ on your machine, so a number is as new as that agent's last answer:
   ```
 
 `read 3h ago` on a line says that the agent was not used for that long.
+
+Claude's five hours and week are always there: `not open` says that Claude
+Code gave no such window, as it gives one only while it is open. A limit of
+one model, such as `seven_day_fable`, has a line when Claude Code gives it.
+What stops the work or costs more is in red on a line of its own, such as
+Codex's `spend limit reached`.
 
 ### The home session
 
