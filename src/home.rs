@@ -46,13 +46,13 @@ pub fn ensure() -> Result<String> {
             // A pane below takes the share of the panels from it on down.
             let below: u32 = panels[i..].iter().map(part).sum();
             let above = part(&panels[i.saturating_sub(1)]);
-            let (side, ratio) = if i == 0 { ("right", 35) } else { ("below", (100 * below / (below + above)) as u8) };
+            let (side, ratio) = if i == 0 { ("right", 50) } else { ("below", (100 * below / (below + above)) as u8) };
             beside = rex::split(&session.session_id, &beside, side, &dir, panel.as_str(), ratio, &command)?;
         }
     } else {
         let mut command = vec![trex, "tui".to_string()];
         command.extend(panels.iter().map(|p| p.as_str().to_string()));
-        rex::split(&session.session_id, &session.block_id, "right", &dir, "trex", 35, &command)?;
+        rex::split(&session.session_id, &session.block_id, "right", &dir, "trex", 50, &command)?;
     }
     // The panes of `above` and `below`, over and under the first one. The
     // panels were put on the right before this, so that they have the
