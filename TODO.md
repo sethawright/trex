@@ -207,6 +207,12 @@ decided, what is built, and what is left.
       does not count as a session to be in, and the Rex actions do not run
       trex in it.
 
+- [x] Keys in the panels: `po` and `pc` open and copy the pull request's
+      link, `lo` and `lc` the Linear issue's, and `r` makes a routine
+      after asking for its name. The first keys, the name box, and a
+      thread with no link were run in a Rex pane. An open, a copy, and a
+      routine made this way were not.
+
 ## To do
 
 ### Repo

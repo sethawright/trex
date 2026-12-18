@@ -116,10 +116,14 @@ enum Key {
     /// To the next panel, or with true, the one before.
     Tab(bool),
     Char(char),
+    Esc,
+    Backspace,
     Quit,
 }
 
-fn key(event: &Event) -> Option<Key> {
+/// The key of an event. With `typing`, each letter is itself: a name is
+/// being typed.
+fn key(event: &Event, typing: bool) -> Option<Key> {
     let Event::Key(k) = event else { return None };
     if k.kind == KeyEventKind::Release {
         return None;
@@ -127,13 +131,16 @@ fn key(event: &Event) -> Option<Key> {
     let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
     Some(match k.code {
         KeyCode::Char('c') if ctrl => Key::Quit,
+        KeyCode::Esc => Key::Esc,
+        KeyCode::Backspace => Key::Backspace,
+        KeyCode::Char(c) if typing && !ctrl => Key::Char(c),
         KeyCode::Char('n') if ctrl => Key::Down,
         KeyCode::Char('p') if ctrl => Key::Up,
         KeyCode::Char(_) if ctrl => return None,
         KeyCode::Down | KeyCode::Char('j') => Key::Down,
         KeyCode::Up | KeyCode::Char('k') => Key::Up,
         KeyCode::Left | KeyCode::Char('h') => Key::Left,
-        KeyCode::Right | KeyCode::Char('l') => Key::Right,
+        KeyCode::Right => Key::Right,
         KeyCode::Char('g') | KeyCode::Home => Key::Top,
         KeyCode::Char('G') | KeyCode::End => Key::Bottom,
         KeyCode::Enter => Key::Enter,
@@ -158,6 +165,10 @@ enum Job {
     Pause(String),
     Edit(String),
     DeleteRoutine(String),
+    /// Make a routine's file and open it in the editor.
+    NewRoutine(String),
+    /// Open a URL on the machine of the app.
+    Browse(String),
 }
 
 /// What a panel made of a key.
@@ -170,6 +181,8 @@ enum Step {
     /// A job that waits for `y`, and the question.
     Ask(String, Job),
     Say(String),
+    /// Put a text on the clipboard.
+    Copy(String),
 }
 
 enum Outcome {
@@ -204,7 +217,8 @@ impl Threads {
         let states = if states.is_empty() { vec![State::Attn, State::Working, State::Settled] } else { states.to_vec() };
         Threads {
             threads: Vec::new(),
-            unfolded: vec![states[0]],
+            // The settled ones are folded until you ask for them.
+            unfolded: if states.len() == 1 { states.clone() } else { states.iter().copied().filter(|s| *s != State::Settled).collect() },
             cursor: Row::Section(states[0]),
             states,
             list: ListState::default(),
@@ -293,7 +307,7 @@ impl Threads {
             (Key::Top, _) => drop(self.step(isize::MIN)),
             (Key::Bottom, _) => drop(self.step(isize::MAX)),
             (Key::Left, _) => self.fold(self.section(), true),
-            (Key::Right, _) => self.fold(self.section(), false),
+            (Key::Right | Key::Char('l'), _) => self.fold(self.section(), false),
             (Key::Enter, None) => {
                 let state = self.section();
                 self.fold(state, self.unfolded.contains(&state));
@@ -308,6 +322,23 @@ impl Threads {
             _ => {}
         }
         Step::Stay
+    }
+
+    /// The second key of `po`, `pc`, `lo`, `lc`: the pull request or the
+    /// Linear issue of the cursor's thread, opened or copied.
+    fn link(&self, which: char, key: Key) -> Option<Step> {
+        let Row::Thread(id) = &self.cursor else { return None };
+        let thread = self.thread(id)?;
+        let url = match which {
+            'p' => thread.pr.as_ref().map(|pr| pr.url.clone()).ok_or("pull request"),
+            _ => thread.issue.as_ref().map(|issue| issue.url.clone()).ok_or("Linear issue"),
+        };
+        Some(match (key, url) {
+            (Key::Char('o' | 'c'), Err(what)) => Step::Say(format!("{id} has no {what}")),
+            (Key::Char('o'), Ok(url)) => Step::Do(Job::Browse(url)),
+            (Key::Char('c'), Ok(url)) => Step::Copy(url),
+            _ => return None,
+        })
     }
 
     fn lines(&self, width: usize, now: chrono::DateTime<chrono::Utc>) -> Vec<Line<'static>> {
@@ -445,6 +476,12 @@ struct App {
     failed: bool,
     /// A job that waits for `y`.
     confirm: Option<Job>,
+    /// The first key of `po`, `pc`, `lo`, `lc`, when it was just pressed.
+    prefix: Option<char>,
+    /// The name of a new routine, while it is typed.
+    typing: Option<String>,
+    /// A text for the clipboard, until the screen's loop sends it.
+    clipboard: Option<String>,
 }
 
 impl App {
@@ -458,6 +495,9 @@ impl App {
             message: String::new(),
             failed: false,
             confirm: None,
+            prefix: None,
+            typing: None,
+            clipboard: None,
         }
     }
 
@@ -491,14 +531,44 @@ impl App {
         if let Some(job) = self.confirm.take() {
             return (key == Key::Char('y')).then_some(job);
         }
+        if let Some(mut name) = self.typing.take() {
+            match key {
+                Key::Enter if name.is_empty() => {}
+                Key::Enter => return Some(Job::NewRoutine(name)),
+                Key::Esc => {}
+                Key::Backspace => {
+                    name.pop();
+                    self.typing = Some(name);
+                }
+                // A routine's name: lowercase letters, digits, and dashes.
+                Key::Char(c) if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' => {
+                    name.push(c);
+                    self.typing = Some(name);
+                }
+                _ => self.typing = Some(name),
+            }
+            return None;
+        }
         let count = self.panels.len();
+        let threads = self.panels[self.focus] == Panel::Threads;
+        let on_thread = threads && matches!(self.threads.cursor, Row::Thread(_));
+        let linked = self.prefix.take().and_then(|which| self.threads.link(which, key));
         let step = match key {
+            _ if linked.is_some() => linked.unwrap_or(Step::Stay),
             Key::Tab(back) => Step::Leave(back),
             Key::Char('n') => Step::Do(Job::New),
-            _ => match self.panels[self.focus] {
-                Panel::Threads => self.threads.press(key),
-                Panel::Routines => self.routines.press(key),
-            },
+            Key::Char('r') => {
+                self.typing = Some(String::new());
+                Step::Stay
+            }
+            // On a thread, l has nothing to unfold.
+            Key::Char(which @ ('p' | 'l')) if on_thread => {
+                self.prefix = Some(which);
+                let what = if which == 'p' { "pull request" } else { "Linear issue" };
+                Step::Say(format!("{what}: o opens it, c copies its link"))
+            }
+            _ if threads => self.threads.press(key),
+            _ => self.routines.press(key),
         };
         match step {
             Step::Stay => {}
@@ -514,16 +584,21 @@ impl App {
                 self.confirm = Some(job);
             }
             Step::Say(text) => self.say(text, false),
+            Step::Copy(text) => {
+                self.say(format!("copied {text}"), false);
+                self.clipboard = Some(text);
+            }
         }
         None
     }
 
     fn hints(&self) -> Vec<(&'static str, &'static str)> {
         let mut hints = match self.panels[self.focus] {
-            Panel::Threads => vec![("j/k", "move"), ("h/l", "fold"), ("enter", "open"), ("s", "settle/reopen"), ("x", "delete")],
+            Panel::Threads => vec![("j/k", "move"), ("h/l", "fold"), ("enter", "open"), ("s", "settle/reopen"), ("x", "delete"), ("po/pc", "pr"), ("lo/lc", "linear")],
             Panel::Routines => vec![("j/k", "move"), ("enter", "run now"), ("s", "enable/disable"), ("e", "edit"), ("x", "delete")],
         };
         hints.push(("n", "new thread"));
+        hints.push(("r", "new routine"));
         if self.panels.len() > 1 {
             hints.push(("tab", "panel"));
         }
@@ -532,7 +607,23 @@ impl App {
 
     fn draw(&mut self, frame: &mut Frame, now: chrono::DateTime<chrono::Utc>) {
         let area = frame.area();
-        let [body, foot] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+        // The hints take the lines they need; a message or a question
+        // takes their place.
+        let mut hints: Vec<Line> = vec![Line::from(" ")];
+        if self.typing.is_none() && self.message.is_empty() {
+            for (keys, what) in self.hints() {
+                let last = hints.last_mut().unwrap();
+                let width = keys.width() + what.width() + 4;
+                if last.width() + width > area.width as usize && last.width() > 1 {
+                    hints.push(Line::from(" "));
+                }
+                let last = hints.last_mut().unwrap();
+                last.push_span(Span::styled(keys, bold().fg(Color::Blue)));
+                last.push_span(Span::styled(format!(" {what}   "), dim()));
+            }
+        }
+        let foot_height = (hints.len() as u16).min(area.height / 3).max(1);
+        let [body, foot] = Layout::vertical([Constraint::Fill(1), Constraint::Length(foot_height)]).areas(area);
         // The routines take the lines they need, up to a third; the
         // threads take the rest.
         let need = self.routines.rows.len().max(1) as u16 + 2;
@@ -549,16 +640,18 @@ impl App {
             self.draw_panel(frame, areas[i], panel, i == self.focus, i == 0, now);
         }
 
-        let line = if !self.message.is_empty() {
+        let line = if let Some(name) = &self.typing {
+            Line::from(vec![
+                Span::styled(" New routine, its name: ", Style::new().fg(Color::Magenta)),
+                Span::styled(format!("{name}▏"), bold()),
+                Span::styled("   enter makes it, esc drops it", dim()),
+            ])
+        } else if !self.message.is_empty() {
             let color = if self.failed { Color::Red } else { Color::Magenta };
             Line::from(Span::styled(format!(" {}", self.message), Style::new().fg(color)))
         } else {
-            let mut spans = vec![Span::raw(" ")];
-            for (keys, what) in self.hints() {
-                spans.push(Span::styled(keys, bold().fg(Color::Blue)));
-                spans.push(Span::styled(format!(" {what}   "), dim()));
-            }
-            Line::from(spans)
+            frame.render_widget(Paragraph::new(hints), foot);
+            return;
         };
         frame.render_widget(Paragraph::new(line), foot);
     }
@@ -609,6 +702,19 @@ impl App {
         state.select(Some(at));
         frame.render_stateful_widget(list, area, state);
     }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            let shown = i <= chunk.len();
+            out.push(if shown { TABLE[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
 }
 
 /// Runs trex itself with `args`, and returns what it printed. Its own
@@ -713,6 +819,14 @@ fn work(job: &Job) -> Result<String> {
             trex(&["routine", "delete", name])?;
             Ok(format!("deleted the routine {name}"))
         }
+        Job::NewRoutine(name) => {
+            show(&trex(&["routine", "new", name, "--open"])?, name)?;
+            Ok(String::new())
+        }
+        Job::Browse(url) => {
+            rex::open(url)?;
+            Ok(format!("opened {url}"))
+        }
     }
 }
 
@@ -767,7 +881,7 @@ pub fn run(panels: &[Panel], states: &[State]) -> Result<()> {
             }
             // Every key that is there, so that a held key does not lag.
             loop {
-                match key(&event::read()?) {
+                match key(&event::read()?, app.typing.is_some()) {
                     Some(Key::Quit) => return Ok(()),
                     Some(key) => {
                         if let Some(job) = app.press(key) {
@@ -776,7 +890,7 @@ pub fn run(panels: &[Panel], states: &[State]) -> Result<()> {
                                     Job::Open(id) => format!("opening {id}…"),
                                     Job::Toggle(id) | Job::Run(id) | Job::Pause(id) => format!("{id}…"),
                                     Job::Delete { id, .. } | Job::DeleteRoutine(id) => format!("deleting {id}…"),
-                                    Job::New | Job::Edit(_) => String::new(),
+                                    Job::New | Job::Edit(_) | Job::NewRoutine(_) | Job::Browse(_) => String::new(),
                                 },
                                 false,
                             );
@@ -792,6 +906,14 @@ pub fn run(panels: &[Panel], states: &[State]) -> Result<()> {
                 if !event::poll(Duration::ZERO)? {
                     break;
                 }
+            }
+            // OSC 52: the terminal puts the text on the clipboard of the
+            // app in front of it.
+            if let Some(text) = app.clipboard.take() {
+                use std::io::Write;
+                let out = terminal.backend_mut();
+                write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()))?;
+                out.flush()?;
             }
             // What a job changed shows as soon as it is done.
             if busy > 0 {
@@ -888,16 +1010,16 @@ mod tests {
                 "│   ▾ attn  2                                                          │",
                 "│ ▌   ● Add a health check  blocked: permission        api/health   4m │",
                 "│     ● Add a health check                              api/login  10m │",
-                "│   ▸ working  1                                                       │",
+                "│   ▾ working  1                                                       │",
+                "│     ◐ Add a health check                               api/busy  now │",
                 "│   ▸ settled  1                                                       │",
-                "│                                                                      │",
-                "│                                                                      │",
                 "╰────────────────────────────────────────── 2 attn 1 working 1 settled ╯",
                 "╭ routines ────────────────────────────────────────────────────────────╮",
                 "│   ● triage  hourly :15  scratch                               ran 2h │",
                 "│   ○ weekly  hourly :15  scratch  disabled                     ran 2h │",
                 "╰─────────────────────────────────────────────────────────────────── 2 ╯",
-                " j/k move   h/l fold   enter open   s settle/reopen   x delete   n new t",
+                " j/k move   h/l fold   enter open   s settle/reopen   x delete",
+                " po/pc pr   lo/lc linear   n new thread   r new routine   tab panel",
             ]
             .map(|l: &str| l.to_string())
         );
@@ -905,11 +1027,12 @@ mod tests {
 
     #[test]
     fn one_panel_alone_is_drawn() {
-        let lines = screen(&mut app(&[Panel::Routines]), 60, 6);
+        let lines = screen(&mut app(&[Panel::Routines]), 60, 8);
         assert!(lines[0].starts_with("╭ routines ─"), "{}", lines[0]);
         assert!(lines[1].contains("▌ ● triage"), "{}", lines[1]);
-        assert!(lines[5].contains("enter run now"), "{}", lines[5]);
-        assert!(!lines[5].contains("tab"), "{}", lines[5]);
+        let foot = lines.join("\n");
+        assert!(foot.contains("enter run now"), "{foot}");
+        assert!(!foot.contains("tab"), "{foot}");
     }
 
     #[test]
@@ -985,6 +1108,56 @@ mod tests {
     }
 
     #[test]
+    fn two_keys_open_and_copy_the_links() {
+        let mut app = app(&[Panel::Threads]);
+        app.threads.threads[0].pr = Some(store::PullRequest { number: 4, url: "https://gh/pr/4".into(), state: "OPEN".into() });
+        assert_eq!(app.press(Key::Char('p')), None);
+        assert_eq!(app.press(Key::Char('o')), Some(Job::Browse("https://gh/pr/4".into())));
+        app.press(Key::Char('p'));
+        assert_eq!(app.press(Key::Char('c')), None);
+        assert_eq!(app.clipboard.as_deref(), Some("https://gh/pr/4"));
+        // No issue on the thread.
+        app.press(Key::Char('l'));
+        assert_eq!(app.press(Key::Char('o')), None);
+        assert_eq!(app.message, "api/health has no Linear issue");
+        // Another key after the first is that key, as ever.
+        app.press(Key::Char('p'));
+        app.press(Key::Down);
+        assert_eq!(app.threads.cursor, Row::Thread("api/login".into()));
+        assert_eq!(app.press(Key::Char('o')), None);
+        // On a section, l unfolds.
+        app.press(Key::Down);
+        app.press(Key::Char('l'));
+        assert!(app.threads.unfolded.contains(&State::Working));
+    }
+
+    #[test]
+    fn r_asks_for_a_name_and_makes_a_routine() {
+        let mut app = app(&[Panel::Threads]);
+        app.press(Key::Char('r'));
+        for c in "jx-1".chars() {
+            assert_eq!(app.press(Key::Char(c)), None);
+        }
+        app.press(Key::Char('X'));
+        app.press(Key::Backspace);
+        assert_eq!(app.typing.as_deref(), Some("jx-"));
+        assert_eq!(app.press(Key::Enter), Some(Job::NewRoutine("jx-".into())));
+        app.press(Key::Char('r'));
+        app.press(Key::Char('a'));
+        app.press(Key::Esc);
+        assert_eq!(app.typing, None);
+        assert_eq!(app.threads.cursor, Row::Thread("api/health".into()));
+    }
+
+    #[test]
+    fn base64_pads() {
+        assert_eq!(base64(b"a"), "YQ==");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+        assert_eq!(base64(b"https://x.y/1"), "aHR0cHM6Ly94LnkvMQ==");
+    }
+
+    #[test]
     fn the_cursor_follows_its_thread() {
         let mut app = app(&[Panel::Threads]);
         // The thread settles: its section is folded, so the cursor is on it.
@@ -1009,8 +1182,9 @@ mod tests {
         let mut app = App::new("mini", &[Panel::Threads], &[]);
         app.threads.set((0..30).map(|i| thread(State::Attn, &format!("t{i:02}"), "2026-12-18T11:56:00Z")).collect());
         app.press(Key::Bottom);
-        let lines = screen(&mut app, 40, 10);
-        assert!(lines[7].contains("▌ ▸ settled"), "{}", lines[7]);
-        assert!(lines[5].contains("api/t29"), "{}", lines[5]);
+        let lines = screen(&mut app, 40, 12).join("\n");
+        assert!(lines.contains("▌ ▸ settled"), "{lines}");
+        assert!(lines.contains("api/t29"), "{lines}");
+        assert!(!lines.contains("api/t00"), "{lines}");
     }
 }

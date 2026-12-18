@@ -297,7 +297,10 @@ and the settled ones are below, each folded to one line.
 | `enter` | Go to the thread's session. A settled thread is reopened first. |
 | `s` | Settle the thread, or reopen it when it is settled. You stay in the list. |
 | `x` | Delete the thread, after `y`: its worktree, branch, and record. An open thread is settled first. It asks again when work would be lost. |
+| `p` then `o` or `c` | Open the thread's pull request in the browser, or copy its link. |
+| `l` then `o` or `c` | The same for the thread's Linear issue. |
 | `n` | New thread, with the same questions as `trex_new`. |
+| `r` | New routine: type its name, and its file opens in the editor. |
 
 The routines panel lists the routines of the machine: whether each is on,
 its schedule, its project, and when it last ran.

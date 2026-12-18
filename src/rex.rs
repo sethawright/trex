@@ -107,6 +107,11 @@ pub fn blocks(session_id: &str) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// Opens a URL on the machine of the app in front of this terminal.
+pub fn open(url: &str) -> Result<()> {
+    rex(&["open", url]).map(|_| ())
+}
+
 pub fn close_block(session_id: &str, block: &str) -> Result<()> {
     rex(&["block", "close", "-s", session_id, block]).map(|_| ())
 }
