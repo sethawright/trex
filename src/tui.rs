@@ -503,10 +503,12 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
         let over = window.is_over(now);
         let used = if over { 0.0 } else { window.used.clamp(0.0, 100.0) };
         let wall = window.wall_in(now);
+        // Red is for a window that is nearly full. A limit that is ahead
+        // at the rate so far is a warning, however little is used.
         let color = match used {
-            _ if wall.is_some() => Color::Red,
             u if u >= 85.0 => Color::Red,
             u if u >= 60.0 => Color::Yellow,
+            _ if wall.is_some() => Color::Yellow,
             _ => Color::Green,
         };
         let full = (used / 100.0 * style.cells as f64).round() as usize;
@@ -517,7 +519,7 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
             Span::styled("░".repeat(style.cells - full), dim()),
             Span::styled(format!(" {used:>3.0}%"), bold().fg(color)),
         ]);
-        let red = bold().fg(Color::Red);
+        let red = bold().fg(color);
         let mut right = Vec::new();
         match (wall, style.short) {
             (Some(0), false) => right.push(Span::styled("at the limit  ", red)),

@@ -322,6 +322,9 @@ a bar, one box holds every agent.
 `limit in` is there when the use so far in the window, if it goes on at the
 same rate, hits the limit before the window is empty again.
 
+A bar is green under 60 percent, yellow from 60, and red from 85. A window
+with a limit ahead is yellow at the least.
+
 Unasked, trex reads no credentials and asks no server. Each agent says what
 it knows on your machine, so a number is as new as that agent's last answer:
 
