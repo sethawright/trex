@@ -1,48 +1,36 @@
-//! `trex list --watch`: the thread list, live, with keys. The threads that
-//! need you are on top and open. The working and the settled ones are
-//! below, each folded to one line until you open it.
+//! `trex tui`: the live panels, with keys. The threads panel has the
+//! threads that need you on top and open; the working and the settled ones
+//! are below, each folded to one line until you open it. The routines
+//! panel lists the routines of this machine.
 //!
-//! The list runs in a terminal on the threads' machine, and the app in
+//! The panels run in a terminal on the threads' machine, and the app in
 //! front of it can be on another one. So a jump to a session, and the
 //! new-thread questions, go to the app that owns this terminal.
 
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, HighlightSpacing, List, ListState, Padding, Paragraph};
+use ratatui::Frame;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::config::{Config, Panel};
 use crate::rex;
 use crate::routine;
 use crate::store::{self, State, Thread};
-
-const HINTS: &str = "j/k move  h/l fold  enter open  s settle/reopen  x delete  n new";
+use crate::RoutineRow;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn stop(_: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
-}
-
-/// The terminal's columns and rows.
-fn size() -> (usize, usize) {
-    let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
-    let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut ws) } == 0;
-    if ok && ws.ws_col > 0 && ws.ws_row > 0 {
-        (ws.ws_col as usize, ws.ws_row as usize)
-    } else {
-        (80, 24)
-    }
-}
-
-/// `text` in at most `width` characters; a cut text ends in an ellipsis.
-fn fit(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_string();
-    }
-    let mut cut: String = text.chars().take(width.saturating_sub(1)).collect();
-    cut.push('…');
-    cut
 }
 
 /// How long ago `then` was, such as `4m`. Empty when `then` is no time.
@@ -59,12 +47,61 @@ fn age(then: &str, now: chrono::DateTime<chrono::Utc>) -> String {
     }
 }
 
-/// A line the cursor can be on.
-#[derive(Debug, Clone, PartialEq)]
-enum Row {
-    Section(State),
-    /// A thread, by its ID.
-    Thread(String),
+fn dim() -> Style {
+    Style::new().add_modifier(Modifier::DIM)
+}
+
+fn bold() -> Style {
+    Style::new().add_modifier(Modifier::BOLD)
+}
+
+fn state_color(state: State) -> Color {
+    match state {
+        State::Attn => Color::Magenta,
+        State::Working => Color::Blue,
+        State::Settled => Color::DarkGray,
+    }
+}
+
+/// `left` and `right` on one line of `width` columns, `right` at the
+/// end. `left` is cut, with an ellipsis, when the two do not fit; `right`
+/// is left out when it alone does not.
+fn spread(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
+    let right_width: usize = right.iter().map(Span::width).sum();
+    let right = if right_width + 8 > width { Vec::new() } else { right };
+    let right_width: usize = right.iter().map(Span::width).sum();
+    let room = width.saturating_sub(right_width + if right.is_empty() { 0 } else { 2 });
+    let mut spans = Vec::new();
+    let mut used = 0;
+    for span in left {
+        let w = span.width();
+        if used + w <= room {
+            used += w;
+            spans.push(span);
+            continue;
+        }
+        // The part that fits, and an ellipsis in the last column.
+        let mut text = String::new();
+        for c in span.content.chars() {
+            let cw = c.width().unwrap_or(0);
+            if used + cw + 1 > room {
+                break;
+            }
+            used += cw;
+            text.push(c);
+        }
+        if used < room {
+            text.push('…');
+            used += 1;
+        }
+        spans.push(Span::styled(text, span.style));
+        break;
+    }
+    if !right.is_empty() {
+        spans.push(Span::raw(" ".repeat(width - right_width - used)));
+        spans.extend(right);
+    }
+    Line::from(spans)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,32 +110,38 @@ enum Key {
     Down,
     Left,
     Right,
+    Top,
+    Bottom,
     Enter,
+    /// To the next panel, or with true, the one before.
+    Tab(bool),
     Char(char),
+    Quit,
 }
 
-/// The keys in what the terminal sent.
-fn keys(bytes: &[u8]) -> Vec<Key> {
-    let mut found = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        let arrow = (bytes[i] == 0x1b && i + 2 < bytes.len() && matches!(bytes[i + 1], b'[' | b'O')).then(|| bytes[i + 2]);
-        let key = match (bytes[i], arrow) {
-            (_, Some(b'A')) => Some(Key::Up),
-            (_, Some(b'B')) => Some(Key::Down),
-            (_, Some(b'C')) => Some(Key::Right),
-            (_, Some(b'D')) => Some(Key::Left),
-            // ctrl+p and ctrl+n.
-            (0x10, _) => Some(Key::Up),
-            (0x0e, _) => Some(Key::Down),
-            (b'\r' | b'\n', _) => Some(Key::Enter),
-            (b' '..=b'~', _) => Some(Key::Char(bytes[i] as char)),
-            _ => None,
-        };
-        found.extend(key);
-        i += if arrow.is_some() { 3 } else { 1 };
+fn key(event: &Event) -> Option<Key> {
+    let Event::Key(k) = event else { return None };
+    if k.kind == KeyEventKind::Release {
+        return None;
     }
-    found
+    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    Some(match k.code {
+        KeyCode::Char('c') if ctrl => Key::Quit,
+        KeyCode::Char('n') if ctrl => Key::Down,
+        KeyCode::Char('p') if ctrl => Key::Up,
+        KeyCode::Char(_) if ctrl => return None,
+        KeyCode::Down | KeyCode::Char('j') => Key::Down,
+        KeyCode::Up | KeyCode::Char('k') => Key::Up,
+        KeyCode::Left | KeyCode::Char('h') => Key::Left,
+        KeyCode::Right | KeyCode::Char('l') => Key::Right,
+        KeyCode::Char('g') | KeyCode::Home => Key::Top,
+        KeyCode::Char('G') | KeyCode::End => Key::Bottom,
+        KeyCode::Enter => Key::Enter,
+        KeyCode::Tab => Key::Tab(false),
+        KeyCode::BackTab => Key::Tab(true),
+        KeyCode::Char(c) => Key::Char(c),
+        _ => return None,
+    })
 }
 
 /// What a key asked for, done away from the screen: each takes a while.
@@ -109,6 +152,24 @@ enum Job {
     Toggle(String),
     Delete { id: String, force: bool },
     New,
+    /// Start a run of a routine now, and go to its thread.
+    Run(String),
+    /// Enable a disabled routine; disable an enabled one.
+    Pause(String),
+    Edit(String),
+    DeleteRoutine(String),
+}
+
+/// What a panel made of a key.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Stay,
+    /// The cursor was at the panel's end: the next panel takes it.
+    Leave(bool),
+    Do(Job),
+    /// A job that waits for `y`, and the question.
+    Ask(String, Job),
+    Say(String),
 }
 
 enum Outcome {
@@ -118,32 +179,36 @@ enum Outcome {
     Risk { id: String, risk: String },
 }
 
-/// The list and where you are in it.
-struct View {
+/// A line of the threads panel.
+#[derive(Debug, Clone, PartialEq)]
+enum Row {
+    Section(State),
+    /// A thread, by its ID.
+    Thread(String),
+}
+
+/// The threads panel: the list, and where you are in it.
+struct Threads {
     threads: Vec<Thread>,
     /// The sections, in order.
     states: Vec<State>,
     /// The sections that show their threads.
     unfolded: Vec<State>,
     cursor: Row,
-    /// The first row on the screen.
-    top: usize,
-    message: String,
-    /// A delete that waits for `y`.
-    confirm: Option<Job>,
+    list: ListState,
+    loaded: bool,
 }
 
-impl View {
-    fn new(states: &[State]) -> View {
+impl Threads {
+    fn new(states: &[State]) -> Threads {
         let states = if states.is_empty() { vec![State::Attn, State::Working, State::Settled] } else { states.to_vec() };
-        View {
+        Threads {
             threads: Vec::new(),
             unfolded: vec![states[0]],
             cursor: Row::Section(states[0]),
             states,
-            top: 0,
-            message: String::new(),
-            confirm: None,
+            list: ListState::default(),
+            loaded: false,
         }
     }
 
@@ -162,11 +227,14 @@ impl View {
         self.threads.iter().find(|t| t.id() == id)
     }
 
+    fn count(&self, state: State) -> usize {
+        self.threads.iter().filter(|t| t.state == state).count()
+    }
+
     /// Takes a new list. The cursor stays on its thread, wherever that
     /// went. A thread that changed state is followed into its section.
-    fn set_threads(&mut self, mut threads: Vec<Thread>) {
+    fn set(&mut self, mut threads: Vec<Thread>) {
         threads.retain(|t| self.states.contains(&t.state));
-        let first = self.threads.is_empty();
         self.threads = threads;
         if let Row::Thread(id) = &self.cursor {
             match self.thread(id).map(|t| t.state) {
@@ -176,7 +244,8 @@ impl View {
             }
         }
         // At the start, the cursor is on the first thread that needs you.
-        if first {
+        if !self.loaded {
+            self.loaded = true;
             if let Some(Row::Thread(id)) = self.rows().get(1) {
                 self.cursor = Row::Thread(id.clone());
             }
@@ -187,10 +256,13 @@ impl View {
         self.rows().iter().position(|r| *r == self.cursor).unwrap_or(0)
     }
 
-    fn step(&mut self, by: isize) {
+    /// Moves the cursor. False when it was at that end already.
+    fn step(&mut self, by: isize) -> bool {
         let rows = self.rows();
-        let to = (self.at() as isize + by).clamp(0, rows.len() as isize - 1);
-        self.cursor = rows[to as usize].clone();
+        let at = self.at();
+        let to = (at as isize).saturating_add(by).clamp(0, rows.len() as isize - 1) as usize;
+        self.cursor = rows[to].clone();
+        to != at
     }
 
     /// The section the cursor is in.
@@ -210,97 +282,332 @@ impl View {
         }
     }
 
-    /// Takes a key. Returns what there is to do away from the screen.
-    fn press(&mut self, key: Key) -> Option<Job> {
-        self.message.clear();
-        if let Some(job) = self.confirm.take() {
-            return (key == Key::Char('y')).then_some(job);
-        }
+    fn press(&mut self, key: Key) -> Step {
         let on = match &self.cursor {
             Row::Thread(id) => Some(id.clone()),
             Row::Section(_) => None,
         };
         match (key, on) {
-            (Key::Down | Key::Char('j'), _) => self.step(1),
-            (Key::Up | Key::Char('k'), _) => self.step(-1),
-            (Key::Char('g'), _) => self.step(isize::MIN / 2),
-            (Key::Char('G'), _) => self.step(isize::MAX / 2),
-            (Key::Left | Key::Char('h'), _) => self.fold(self.section(), true),
-            (Key::Right | Key::Char('l'), _) => self.fold(self.section(), false),
+            (Key::Down, _) if !self.step(1) => return Step::Leave(false),
+            (Key::Up, _) if !self.step(-1) => return Step::Leave(true),
+            (Key::Top, _) => drop(self.step(isize::MIN)),
+            (Key::Bottom, _) => drop(self.step(isize::MAX)),
+            (Key::Left, _) => self.fold(self.section(), true),
+            (Key::Right, _) => self.fold(self.section(), false),
             (Key::Enter, None) => {
                 let state = self.section();
                 self.fold(state, self.unfolded.contains(&state));
             }
-            (Key::Enter, Some(id)) => return Some(Job::Open(id)),
-            (Key::Char('s'), Some(id)) => return Some(Job::Toggle(id)),
+            (Key::Enter, Some(id)) => return Step::Do(Job::Open(id)),
+            (Key::Char('s'), Some(id)) => return Step::Do(Job::Toggle(id)),
             (Key::Char('x'), Some(id)) => {
-                self.message = format!("Delete {id}: its worktree, branch, and record? y deletes, any other key keeps it");
-                self.confirm = Some(Job::Delete { id, force: false });
+                let ask = format!("Delete {id}: its worktree, branch, and record?");
+                return Step::Ask(ask, Job::Delete { id, force: false });
             }
-            (Key::Char('n'), _) => return Some(Job::New),
-            (Key::Char('s' | 'x'), None) => self.message = "Move to a thread first".to_string(),
+            (Key::Char('s' | 'x'), None) => return Step::Say("Move to a thread first".to_string()),
             _ => {}
+        }
+        Step::Stay
+    }
+
+    fn lines(&self, width: usize, now: chrono::DateTime<chrono::Utc>) -> Vec<Line<'static>> {
+        let mut lines = Vec::new();
+        for row in self.rows() {
+            match row {
+                Row::Section(state) => {
+                    let mark = if self.unfolded.contains(&state) { "▾ " } else { "▸ " };
+                    let style = bold().fg(state_color(state));
+                    lines.push(Line::from(vec![
+                        Span::styled(mark, style),
+                        Span::styled(state.as_str(), style),
+                        Span::styled(format!("  {}", self.count(state)), dim()),
+                    ]));
+                }
+                Row::Thread(id) => {
+                    let Some(t) = self.thread(&id) else { continue };
+                    let title = if t.title.trim().is_empty() { t.slug.clone() } else { t.title.trim().to_string() };
+                    let (mark, style) = match t.state {
+                        State::Attn => ("● ", bold()),
+                        State::Working => ("◐ ", Style::new()),
+                        State::Settled => ("○ ", dim()),
+                    };
+                    let mut left = vec![
+                        Span::raw("  "),
+                        Span::styled(mark, Style::new().fg(state_color(t.state))),
+                        Span::styled(title, style),
+                    ];
+                    if let Some(issue) = &t.issue {
+                        left.push(Span::styled(format!("  {}", issue.id), Style::new().fg(Color::Blue)));
+                    }
+                    if let Some(pr) = &t.pr {
+                        let text = format!("  #{} {}", pr.number, pr.state.to_lowercase());
+                        left.push(Span::styled(text, dim()));
+                    }
+                    // Why the thread needs you: a permission, done, an error.
+                    if let Some(status) = t.agent_status.as_ref().filter(|_| t.state == State::Attn) {
+                        let why = match &status.kind {
+                            Some(kind) => format!("  {}: {kind}", status.state),
+                            None => format!("  {}", status.state),
+                        };
+                        let color = if status.state == "error" { Color::Red } else { Color::Magenta };
+                        left.push(Span::styled(why, Style::new().fg(color).add_modifier(Modifier::ITALIC)));
+                    }
+                    let right = vec![Span::styled(format!("{id}  {:>3}", age(&t.updated_at, now)), dim())];
+                    lines.push(spread(left, right, width));
+                }
+            }
+        }
+        lines
+    }
+}
+
+/// The routines panel.
+#[derive(Default)]
+struct Routines {
+    rows: Vec<RoutineRow>,
+    cursor: usize,
+    list: ListState,
+}
+
+impl Routines {
+    fn set(&mut self, rows: Vec<RoutineRow>) {
+        // The cursor stays on its routine.
+        let on = self.rows.get(self.cursor).map(|r| r.name.clone());
+        self.rows = rows;
+        if let Some(at) = on.and_then(|name| self.rows.iter().position(|r| r.name == name)) {
+            self.cursor = at;
+        }
+        self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
+    }
+
+    fn press(&mut self, key: Key) -> Step {
+        let last = self.rows.len().saturating_sub(1);
+        let on = self.rows.get(self.cursor).map(|r| r.name.clone());
+        match (key, on) {
+            (Key::Down, _) if self.cursor >= last => return Step::Leave(false),
+            (Key::Up, _) if self.cursor == 0 => return Step::Leave(true),
+            (Key::Down, _) => self.cursor += 1,
+            (Key::Up, _) => self.cursor -= 1,
+            (Key::Top, _) => self.cursor = 0,
+            (Key::Bottom, _) => self.cursor = last,
+            (Key::Enter, Some(name)) => return Step::Do(Job::Run(name)),
+            (Key::Char('s'), Some(name)) => return Step::Do(Job::Pause(name)),
+            (Key::Char('e'), Some(name)) => return Step::Do(Job::Edit(name)),
+            (Key::Char('x'), Some(name)) => {
+                let ask = format!("Delete the routine {name}: its file and its schedule?");
+                return Step::Ask(ask, Job::DeleteRoutine(name));
+            }
+            _ => {}
+        }
+        Step::Stay
+    }
+
+    fn lines(&self, width: usize, now: chrono::DateTime<chrono::Utc>) -> Vec<Line<'static>> {
+        let name_width = self.rows.iter().map(|r| r.name.width()).max().unwrap_or(0);
+        let schedule_width = self.rows.iter().map(|r| r.schedule.width()).max().unwrap_or(0);
+        self.rows
+            .iter()
+            .map(|r| {
+                let (mark, color) = match r.status.as_str() {
+                    "enabled" => ("● ", Color::Blue),
+                    "disabled" => ("○ ", Color::DarkGray),
+                    s if s.starts_with("on ") => ("◌ ", Color::DarkGray),
+                    _ => ("✗ ", Color::Red),
+                };
+                let mut left = vec![
+                    Span::styled(mark, Style::new().fg(color)),
+                    Span::styled(format!("{:<name_width$}", r.name), if r.status == "enabled" { bold() } else { dim() }),
+                    Span::raw(format!("  {:<schedule_width$}", r.schedule)),
+                    Span::styled(format!("  {}", r.project), dim()),
+                ];
+                if r.status != "enabled" {
+                    left.push(Span::styled(format!("  {}", r.status), Style::new().fg(color)));
+                }
+                let last = match &r.last {
+                    Some(last) => format!("ran {}", age(last, now)),
+                    None => "never ran".to_string(),
+                };
+                spread(left, vec![Span::styled(last, dim())], width)
+            })
+            .collect()
+    }
+}
+
+/// Every panel, and which one has the keys.
+struct App {
+    host: String,
+    panels: Vec<Panel>,
+    focus: usize,
+    threads: Threads,
+    routines: Routines,
+    message: String,
+    /// The message is of a failure.
+    failed: bool,
+    /// A job that waits for `y`.
+    confirm: Option<Job>,
+}
+
+impl App {
+    fn new(host: &str, panels: &[Panel], states: &[State]) -> App {
+        App {
+            host: host.to_string(),
+            panels: panels.to_vec(),
+            focus: 0,
+            threads: Threads::new(states),
+            routines: Routines::default(),
+            message: String::new(),
+            failed: false,
+            confirm: None,
+        }
+    }
+
+    fn has(&self, panel: Panel) -> bool {
+        self.panels.contains(&panel)
+    }
+
+    /// Reads what the panels show. What cannot be read now keeps the last
+    /// of it on the screen.
+    fn load(&mut self) {
+        if self.has(Panel::Threads) {
+            if let Ok(threads) = store::all() {
+                self.threads.set(threads);
+            }
+        }
+        if self.has(Panel::Routines) {
+            if let Ok(rows) = crate::routine_rows() {
+                self.routines.set(rows);
+            }
+        }
+    }
+
+    fn say(&mut self, text: String, failed: bool) {
+        self.message = text;
+        self.failed = failed;
+    }
+
+    /// Takes a key. Returns what there is to do away from the screen.
+    fn press(&mut self, key: Key) -> Option<Job> {
+        self.say(String::new(), false);
+        if let Some(job) = self.confirm.take() {
+            return (key == Key::Char('y')).then_some(job);
+        }
+        let count = self.panels.len();
+        let step = match key {
+            Key::Tab(back) => Step::Leave(back),
+            Key::Char('n') => Step::Do(Job::New),
+            _ => match self.panels[self.focus] {
+                Panel::Threads => self.threads.press(key),
+                Panel::Routines => self.routines.press(key),
+            },
+        };
+        match step {
+            Step::Stay => {}
+            // Tab goes round; j and k stop at the first and the last panel.
+            Step::Leave(back) if matches!(key, Key::Tab(_)) => {
+                self.focus = (self.focus + if back { count - 1 } else { 1 }) % count;
+            }
+            Step::Leave(true) => self.focus = self.focus.saturating_sub(1),
+            Step::Leave(false) => self.focus = (self.focus + 1).min(count - 1),
+            Step::Do(job) => return Some(job),
+            Step::Ask(ask, job) => {
+                self.say(format!("{ask} y deletes, any other key keeps it"), false);
+                self.confirm = Some(job);
+            }
+            Step::Say(text) => self.say(text, false),
         }
         None
     }
 
-    /// The screen: `height` lines or fewer, none wider than `width`.
-    fn frame(&mut self, host: &str, width: usize, height: usize, now: chrono::DateTime<chrono::Utc>) -> Vec<String> {
-        let count = |state: State| self.threads.iter().filter(|t| t.state == state).count();
-        let rows = self.rows();
-        let at = self.at();
-        // The head and a gap above the rows; a gap and the foot below.
-        let room = height.saturating_sub(4).max(1);
-        if at < self.top {
-            self.top = at;
-        } else if at >= self.top + room {
-            self.top = at + 1 - room;
+    fn hints(&self) -> Vec<(&'static str, &'static str)> {
+        let mut hints = match self.panels[self.focus] {
+            Panel::Threads => vec![("j/k", "move"), ("h/l", "fold"), ("enter", "open"), ("s", "settle/reopen"), ("x", "delete")],
+            Panel::Routines => vec![("j/k", "move"), ("enter", "run now"), ("s", "enable/disable"), ("e", "edit"), ("x", "delete")],
+        };
+        hints.push(("n", "new thread"));
+        if self.panels.len() > 1 {
+            hints.push(("tab", "panel"));
         }
-        self.top = self.top.min(rows.len().saturating_sub(room));
-        let id_width = self.threads.iter().map(|t| t.id().chars().count()).max().unwrap_or(0).min(width / 2);
-        let mut lines = vec![format!("\x1b[1m{}\x1b[0m", fit(host, width)), String::new()];
-        for (i, row) in rows.iter().enumerate().skip(self.top).take(room) {
-            let (style, text) = match row {
-                Row::Section(state) => {
-                    let mark = if self.unfolded.contains(state) { '▾' } else { '▸' };
-                    ("\x1b[1m", format!("{mark} {} ({})", state.as_str(), count(*state)))
+        hints
+    }
+
+    fn draw(&mut self, frame: &mut Frame, now: chrono::DateTime<chrono::Utc>) {
+        let area = frame.area();
+        let [body, foot] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+        // The routines take the lines they need, up to a third; the
+        // threads take the rest.
+        let need = self.routines.rows.len().max(1) as u16 + 2;
+        let constraints: Vec<Constraint> = self
+            .panels
+            .iter()
+            .map(|panel| match panel {
+                Panel::Routines if self.panels.len() > 1 => Constraint::Length(need.min((body.height / 3).max(3))),
+                _ => Constraint::Fill(1),
+            })
+            .collect();
+        let areas = Layout::vertical(constraints).split(body);
+        for (i, panel) in self.panels.clone().into_iter().enumerate() {
+            self.draw_panel(frame, areas[i], panel, i == self.focus, i == 0, now);
+        }
+
+        let line = if !self.message.is_empty() {
+            let color = if self.failed { Color::Red } else { Color::Magenta };
+            Line::from(Span::styled(format!(" {}", self.message), Style::new().fg(color)))
+        } else {
+            let mut spans = vec![Span::raw(" ")];
+            for (keys, what) in self.hints() {
+                spans.push(Span::styled(keys, bold().fg(Color::Blue)));
+                spans.push(Span::styled(format!(" {what}   "), dim()));
+            }
+            Line::from(spans)
+        };
+        frame.render_widget(Paragraph::new(line), foot);
+    }
+
+    fn draw_panel(&mut self, frame: &mut Frame, area: Rect, panel: Panel, focused: bool, first: bool, now: chrono::DateTime<chrono::Utc>) {
+        let accent = if focused { Style::new().fg(Color::Blue) } else { Style::new().fg(Color::DarkGray) };
+        let mut block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(accent)
+            .padding(Padding::horizontal(1))
+            .title(Line::from(Span::styled(format!(" {} ", panel.as_str()), if focused { bold() } else { dim() })));
+        if first {
+            block = block.title(Line::from(Span::styled(format!(" {} ", self.host), dim())).right_aligned());
+        }
+        let summary = match panel {
+            Panel::Threads => {
+                let mut spans = vec![Span::raw(" ")];
+                for &state in &self.threads.states {
+                    spans.push(Span::styled(format!("{} {}", self.threads.count(state), state.as_str()), Style::new().fg(state_color(state))));
+                    spans.push(Span::raw(" "));
                 }
-                Row::Thread(id) => {
-                    let Some(t) = self.thread(id) else { continue };
-                    let style = match t.state {
-                        State::Attn => "\x1b[33m",
-                        State::Working => "\x1b[32m",
-                        State::Settled => "\x1b[2m",
-                    };
-                    let mut text = format!("  {:<id_width$}  {:>3}  {}", fit(id, id_width), age(&t.updated_at, now), t.title);
-                    if let Some(issue) = &t.issue {
-                        text.push_str(&format!("  {}", issue.id));
-                    }
-                    if let Some(pr) = &t.pr {
-                        text.push_str(&format!("  #{} {}", pr.number, pr.state.to_lowercase()));
-                    }
-                    // Why the thread needs you: a permission, done, an error.
-                    if let Some(status) = t.agent_status.as_ref().filter(|_| t.state == State::Attn) {
-                        text.push_str(&format!("  ({}", status.state));
-                        if let Some(kind) = &status.kind {
-                            text.push_str(&format!(": {kind}"));
-                        }
-                        text.push(')');
-                    }
-                    (style, text)
-                }
-            };
-            let text = fit(&text, width);
-            // The cursor's line is in reverse, across the whole width.
-            lines.push(if i == at { format!("{style}\x1b[7m{text:<width$}\x1b[0m") } else { format!("{style}{text}\x1b[0m") });
+                Line::from(spans)
+            }
+            Panel::Routines => Line::from(Span::styled(format!(" {} ", self.routines.rows.len()), dim())),
+        };
+        block = block.title_bottom(summary.right_aligned());
+
+        // The cursor's mark takes two columns of each line.
+        let width = block.inner(area).width.saturating_sub(2) as usize;
+        let (lines, at) = match panel {
+            Panel::Threads => (self.threads.lines(width, now), self.threads.at()),
+            Panel::Routines => (self.routines.lines(width, now), self.routines.cursor),
+        };
+        if panel == Panel::Routines && self.routines.rows.is_empty() {
+            let none = Span::styled("No routines. Make one with: trex routine new NAME", dim());
+            frame.render_widget(Paragraph::new(Line::from(none)).block(block), area);
+            return;
         }
-        if height >= 4 {
-            lines.push(String::new());
-            let foot = if self.message.is_empty() { format!("\x1b[2m{}\x1b[0m", fit(HINTS, width)) } else { fit(&self.message, width) };
-            lines.push(foot);
-        }
-        lines.truncate(height);
-        lines
+        let list = List::new(lines)
+            .block(block)
+            .highlight_symbol(if focused { "▌ " } else { "  " })
+            .highlight_style(if focused { bold().fg(Color::Magenta) } else { Style::new() })
+            .highlight_spacing(HighlightSpacing::Always);
+        let state = match panel {
+            Panel::Threads => &mut self.threads.list,
+            Panel::Routines => &mut self.routines.list,
+        };
+        state.select(Some(at));
+        frame.render_stateful_widget(list, area, state);
     }
 }
 
@@ -322,23 +629,31 @@ fn app() -> Result<String> {
     rex::block_owner(&block)?.context("no Rex app owns this terminal")
 }
 
+/// Shows the session that the last line of `printed` names: an ID, a
+/// workspace, and a session, as `trex new` prints them.
+fn show(printed: &str, what: &str) -> Result<()> {
+    let session = printed
+        .lines()
+        .last()
+        .and_then(|line| line.split('\t').nth(2))
+        .filter(|s| !s.is_empty())
+        .with_context(|| format!("trex did not name the session of {what}"))?;
+    select(session)
+}
+
+fn select(session: &str) -> Result<()> {
+    rex::client_do(&app()?, "session.select", &[format!("session_id={session}")])
+}
+
 fn work(job: &Job) -> Result<String> {
     match job {
         Job::Open(id) => {
             let thread = store::find(Some(id))?;
             let live = thread.rex_session.clone().filter(|s| thread.state != State::Settled && rex::session_exists(s).unwrap_or(false));
-            let session = match live {
-                Some(session) => session,
-                // The last line `reopen` prints: ID, workspace, session.
-                None => trex(&["reopen", id])?
-                    .lines()
-                    .last()
-                    .and_then(|line| line.split('\t').nth(2))
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .with_context(|| format!("trex did not name the session of {id}"))?,
-            };
-            rex::client_do(&app()?, "session.select", &[format!("session_id={session}")])?;
+            match live {
+                Some(session) => select(&session)?,
+                None => show(&trex(&["reopen", id])?, id)?,
+            }
             Ok(format!("opened {id}"))
         }
         Job::Toggle(id) => {
@@ -372,6 +687,32 @@ fn work(job: &Job) -> Result<String> {
         }
         // The questions go to the app, and so does the jump to the thread.
         Job::New => rex::client_do(&app()?, "trex_new", &[]).map(|_| String::new()),
+        Job::Run(name) => {
+            let printed = trex(&["routine", "run", name])?;
+            // A run that was skipped names no session.
+            match show(&printed, name) {
+                Ok(()) => Ok(format!("started {name}")),
+                Err(_) if printed.contains("skipped") => Ok(format!("{name} was skipped: its agent is busy or waits for you")),
+                Err(err) => Err(err),
+            }
+        }
+        Job::Pause(name) => {
+            if routine::is_paused(name)? {
+                trex(&["routine", "enable", name])?;
+                Ok(format!("enabled {name}"))
+            } else {
+                trex(&["routine", "disable", name])?;
+                Ok(format!("disabled {name}"))
+            }
+        }
+        Job::Edit(name) => {
+            show(&trex(&["routine", "edit", name, "--open"])?, name)?;
+            Ok(String::new())
+        }
+        Job::DeleteRoutine(name) => {
+            trex(&["routine", "delete", name])?;
+            Ok(format!("deleted the routine {name}"))
+        }
     }
 }
 
@@ -387,128 +728,87 @@ fn outcome(job: &Job) -> Outcome {
     }
 }
 
-/// The terminal as it was, put back when this is dropped.
-struct Raw(Option<libc::termios>);
-
-impl Raw {
-    /// Keys come one at a time and are not shown. Ctrl-C still stops.
-    fn on() -> Raw {
-        let mut term: libc::termios = unsafe { std::mem::zeroed() };
-        if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } != 0 {
-            return Raw(None);
-        }
-        let was = term;
-        term.c_lflag &= !(libc::ICANON | libc::ECHO);
-        term.c_iflag &= !(libc::IXON | libc::ICRNL);
-        term.c_cc[libc::VMIN] = 0;
-        term.c_cc[libc::VTIME] = 0;
-        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) };
-        Raw(Some(was))
-    }
-}
-
-impl Drop for Raw {
-    fn drop(&mut self) {
-        if let Some(was) = &self.0 {
-            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, was) };
-        }
-        // The cursor again, and the screen that was there.
-        print!("\x1b[?25h\x1b[?1049l");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-    }
-}
-
-/// What was typed in the next `ms` milliseconds, or sooner. Nothing when
-/// nothing was, and when there is no keyboard.
-fn read_keys(keyboard: bool, ms: i32) -> Vec<Key> {
-    if !keyboard {
-        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
-        return Vec::new();
-    }
-    let mut fd = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
-    if unsafe { libc::poll(&mut fd, 1, ms) } <= 0 {
-        return Vec::new();
-    }
-    let mut buf = [0u8; 64];
-    let n = unsafe { libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len()) };
-    if n <= 0 {
-        return Vec::new();
-    }
-    keys(&buf[..n as usize])
-}
-
-/// Runs until the terminal closes or Ctrl-C.
-pub fn run(states: &[State]) -> Result<()> {
-    use std::io::Write;
+/// Runs until the terminal closes or Ctrl-C. `panels` empty is the panels
+/// of the config's `[home]`. `states` are the sections of the threads
+/// panel; empty is every state.
+pub fn run(panels: &[Panel], states: &[State]) -> Result<()> {
+    let panels = if panels.is_empty() { Config::load()?.home.panels() } else { panels.to_vec() };
     unsafe {
-        libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t);
         libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t);
         libc::signal(libc::SIGHUP, stop as *const () as libc::sighandler_t);
     }
-    let host = routine::host_name();
-    let mut out = std::io::stdout();
-    let raw = Raw::on();
-    let keyboard = raw.0.is_some();
-    // The other screen, with no cursor.
-    write!(out, "\x1b[?1049h\x1b[?25l")?;
-    let mut view = View::new(states);
-    let (done, results) = mpsc::channel::<Outcome>();
-    let mut busy = 0;
-    let mut last = String::new();
-    let mut tick = 0;
-    while !STOP.load(Ordering::SeqCst) {
-        let mut reload = tick % 5 == 0;
-        tick += 1;
-        for result in results.try_iter() {
-            busy -= 1;
-            reload = true;
-            match result {
-                Outcome::Done(said) | Outcome::Failed(said) => view.message = said,
-                Outcome::Risk { id, risk } => {
-                    view.message = format!("{risk}. Delete anyway? y deletes, any other key keeps it");
-                    view.confirm = Some(Job::Delete { id, force: true });
+    let mut app = App::new(&routine::host_name(), &panels, states);
+    let mut terminal = ratatui::try_init().context("this needs a terminal")?;
+    let result = (|| -> Result<()> {
+        let (done, results) = mpsc::channel::<Outcome>();
+        let mut busy = 0;
+        let mut tick = 0;
+        while !STOP.load(Ordering::SeqCst) {
+            let mut reload = tick % 5 == 0;
+            tick += 1;
+            for result in results.try_iter() {
+                busy -= 1;
+                reload = true;
+                match result {
+                    Outcome::Done(said) => app.say(said, false),
+                    Outcome::Failed(said) => app.say(said, true),
+                    Outcome::Risk { id, risk } => {
+                        app.say(format!("{risk}. Delete anyway? y deletes, any other key keeps it"), false);
+                        app.confirm = Some(Job::Delete { id, force: true });
+                    }
                 }
             }
-        }
-        // A list that cannot be read now keeps the last one on the screen.
-        if reload {
-            if let Ok(threads) = store::all() {
-                view.set_threads(threads);
+            if reload {
+                app.load();
+            }
+            terminal.draw(|frame| app.draw(frame, chrono::Utc::now()))?;
+            if !event::poll(Duration::from_millis(200))? {
+                continue;
+            }
+            // Every key that is there, so that a held key does not lag.
+            loop {
+                match key(&event::read()?) {
+                    Some(Key::Quit) => return Ok(()),
+                    Some(key) => {
+                        if let Some(job) = app.press(key) {
+                            app.say(
+                                match &job {
+                                    Job::Open(id) => format!("opening {id}…"),
+                                    Job::Toggle(id) | Job::Run(id) | Job::Pause(id) => format!("{id}…"),
+                                    Job::Delete { id, .. } | Job::DeleteRoutine(id) => format!("deleting {id}…"),
+                                    Job::New | Job::Edit(_) => String::new(),
+                                },
+                                false,
+                            );
+                            busy += 1;
+                            let done = done.clone();
+                            std::thread::spawn(move || {
+                                let _ = done.send(outcome(&job));
+                            });
+                        }
+                    }
+                    None => {}
+                }
+                if !event::poll(Duration::ZERO)? {
+                    break;
+                }
+            }
+            // What a job changed shows as soon as it is done.
+            if busy > 0 {
+                tick = 0;
             }
         }
-        let (width, height) = size();
-        let drawn = view.frame(&host, width, height, chrono::Utc::now()).join("\x1b[K\r\n");
-        if drawn != last {
-            write!(out, "\x1b[H{drawn}\x1b[K\x1b[J")?;
-            out.flush()?;
-            last = drawn;
-        }
-        for key in read_keys(keyboard, 200) {
-            let Some(job) = view.press(key) else { continue };
-            view.message = match &job {
-                Job::Open(id) => format!("opening {id}…"),
-                Job::Toggle(id) => format!("{id}…"),
-                Job::Delete { id, .. } => format!("deleting {id}…"),
-                Job::New => String::new(),
-            };
-            busy += 1;
-            let done = done.clone();
-            std::thread::spawn(move || {
-                let _ = done.send(outcome(&job));
-            });
-        }
-        // What a job changed shows as soon as it is done.
-        if busy > 0 {
-            tick = 0;
-        }
-    }
-    drop(raw);
-    Ok(())
+        Ok(())
+    })();
+    ratatui::restore();
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
 
     fn thread(state: State, slug: &str, updated_at: &str) -> Thread {
         serde_json::from_value(serde_json::json!({
@@ -524,34 +824,36 @@ mod tests {
         chrono::DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&chrono::Utc)
     }
 
-    fn view() -> View {
-        let mut view = View::new(&[]);
-        view.set_threads(vec![
+    fn routine(name: &str, status: &str) -> RoutineRow {
+        RoutineRow {
+            name: name.into(),
+            schedule: "hourly :15".into(),
+            project: "scratch".into(),
+            status: status.into(),
+            last: Some("2026-12-18T10:00:00Z".into()),
+            file: "/tmp/r.toml".into(),
+        }
+    }
+
+    fn app(panels: &[Panel]) -> App {
+        let mut app = App::new("mini", panels, &[]);
+        app.threads.set(vec![
             thread(State::Attn, "health", "2026-12-18T11:56:00Z"),
             thread(State::Attn, "login", "2026-12-18T11:50:00Z"),
             thread(State::Working, "busy", "2026-12-18T11:59:50Z"),
             thread(State::Settled, "old", "2026-12-15T12:00:00Z"),
         ]);
-        view
+        app.routines.set(vec![routine("triage", "enabled"), routine("weekly", "disabled")]);
+        app
     }
 
-    /// The lines with no colour codes.
-    fn plain(lines: &[String]) -> Vec<String> {
-        lines
-            .iter()
-            .map(|line| {
-                let mut text = String::new();
-                let mut code = false;
-                for c in line.chars() {
-                    match (code, c) {
-                        (false, '\x1b') => code = true,
-                        (false, c) => text.push(c),
-                        (true, 'm') => code = false,
-                        (true, _) => {}
-                    }
-                }
-                text.trim_end().to_string()
-            })
+    /// The screen as text, each line with no spaces at its end.
+    fn screen(app: &mut App, width: u16, height: u16) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| app.draw(frame, at("2026-12-18T12:00:00Z"))).unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..height)
+            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect::<String>().trim_end().to_string())
             .collect()
     }
 
@@ -566,112 +868,149 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_read() {
-        assert_eq!(keys(b"jk"), [Key::Char('j'), Key::Char('k')]);
-        assert_eq!(keys(b"\x0e\x10\r"), [Key::Down, Key::Up, Key::Enter]);
-        assert_eq!(keys(b"\x1b[A\x1b[Bx\x1bOC"), [Key::Up, Key::Down, Key::Char('x'), Key::Right]);
+    fn spread_cuts_the_left_and_keeps_the_right() {
+        let line = |left: &str, right: &str, width| spread(vec![Span::raw(left.to_string())], vec![Span::raw(right.to_string())], width).to_string();
+        assert_eq!(line("abc", "xy", 12), "abc       xy");
+        assert_eq!(line("abcdefghijkl", "xy", 12), "abcdefg…  xy");
+        // No room for the right: the left has the line.
+        assert_eq!(line("abcdefghijkl", "xy", 8), "abcdefg…");
     }
 
     #[test]
-    fn attn_is_open_and_the_rest_is_folded() {
-        let mut view = view();
-        let mut attn = view.threads[0].clone();
-        attn.agent_status = Some(store::AgentStatus { state: "blocked".into(), kind: Some("permission".into()), msg: None });
-        view.threads[0] = attn;
-        let lines = plain(&view.frame("mini", 100, 24, at("2026-12-18T12:00:00Z")));
+    fn both_panels_are_drawn() {
+        let mut app = app(&Panel::ALL);
+        app.threads.threads[0].agent_status = Some(store::AgentStatus { state: "blocked".into(), kind: Some("permission".into()), msg: None });
+        let lines = screen(&mut app, 72, 14);
         assert_eq!(
             lines,
             [
-                "mini",
-                "",
-                "▾ attn (2)",
-                "  api/health   4m  Add a health check  (blocked: permission)",
-                "  api/login   10m  Add a health check",
-                "▸ working (1)",
-                "▸ settled (1)",
-                "",
-                HINTS,
+                "╭ threads ─────────────────────────────────────────────────────── mini ╮",
+                "│   ▾ attn  2                                                          │",
+                "│ ▌   ● Add a health check  blocked: permission        api/health   4m │",
+                "│     ● Add a health check                              api/login  10m │",
+                "│   ▸ working  1                                                       │",
+                "│   ▸ settled  1                                                       │",
+                "│                                                                      │",
+                "│                                                                      │",
+                "╰────────────────────────────────────────── 2 attn 1 working 1 settled ╯",
+                "╭ routines ────────────────────────────────────────────────────────────╮",
+                "│   ● triage  hourly :15  scratch                               ran 2h │",
+                "│   ○ weekly  hourly :15  scratch  disabled                     ran 2h │",
+                "╰─────────────────────────────────────────────────────────────────── 2 ╯",
+                " j/k move   h/l fold   enter open   s settle/reopen   x delete   n new t",
             ]
+            .map(|l: &str| l.to_string())
         );
-        // The cursor starts on the first thread that needs you.
-        assert_eq!(view.cursor, Row::Thread("api/health".into()));
+    }
+
+    #[test]
+    fn one_panel_alone_is_drawn() {
+        let lines = screen(&mut app(&[Panel::Routines]), 60, 6);
+        assert!(lines[0].starts_with("╭ routines ─"), "{}", lines[0]);
+        assert!(lines[1].contains("▌ ● triage"), "{}", lines[1]);
+        assert!(lines[5].contains("enter run now"), "{}", lines[5]);
+        assert!(!lines[5].contains("tab"), "{}", lines[5]);
     }
 
     #[test]
     fn the_cursor_moves_and_folds() {
-        let mut view = view();
-        view.press(Key::Char('j'));
-        assert_eq!(view.cursor, Row::Thread("api/login".into()));
-        view.press(Key::Down);
-        assert_eq!(view.cursor, Row::Section(State::Working));
+        let mut app = app(&[Panel::Threads]);
+        assert_eq!(app.threads.cursor, Row::Thread("api/health".into()));
+        app.press(Key::Down);
+        assert_eq!(app.threads.cursor, Row::Thread("api/login".into()));
+        app.press(Key::Down);
+        assert_eq!(app.threads.cursor, Row::Section(State::Working));
         // l opens the section, and j goes into it.
-        view.press(Key::Char('l'));
-        view.press(Key::Char('j'));
-        assert_eq!(view.cursor, Row::Thread("api/busy".into()));
+        app.press(Key::Right);
+        app.press(Key::Down);
+        assert_eq!(app.threads.cursor, Row::Thread("api/busy".into()));
         // h folds it, with the cursor on its line.
-        view.press(Key::Char('h'));
-        assert_eq!(view.cursor, Row::Section(State::Working));
-        assert_eq!(view.rows().len(), 5);
+        app.press(Key::Left);
+        assert_eq!(app.threads.cursor, Row::Section(State::Working));
+        assert_eq!(app.threads.rows().len(), 5);
         // Enter on a section opens it too.
-        view.press(Key::Char('j'));
-        assert_eq!(view.press(Key::Enter), None);
-        assert!(view.unfolded.contains(&State::Settled));
-        view.press(Key::Char('G'));
-        assert_eq!(view.cursor, Row::Thread("api/old".into()));
-        view.press(Key::Char('g'));
-        view.press(Key::Up);
-        assert_eq!(view.cursor, Row::Section(State::Attn));
+        app.press(Key::Down);
+        assert_eq!(app.press(Key::Enter), None);
+        assert!(app.threads.unfolded.contains(&State::Settled));
+        app.press(Key::Bottom);
+        assert_eq!(app.threads.cursor, Row::Thread("api/old".into()));
+        app.press(Key::Top);
+        assert_eq!(app.threads.cursor, Row::Section(State::Attn));
     }
 
     #[test]
     fn keys_on_a_thread_ask_for_work() {
-        let mut view = view();
-        assert_eq!(view.press(Key::Enter), Some(Job::Open("api/health".into())));
-        assert_eq!(view.press(Key::Char('s')), Some(Job::Toggle("api/health".into())));
-        assert_eq!(view.press(Key::Char('n')), Some(Job::New));
+        let mut app = app(&[Panel::Threads]);
+        assert_eq!(app.press(Key::Enter), Some(Job::Open("api/health".into())));
+        assert_eq!(app.press(Key::Char('s')), Some(Job::Toggle("api/health".into())));
+        assert_eq!(app.press(Key::Char('n')), Some(Job::New));
         // A delete waits for y, and any other key drops it.
-        assert_eq!(view.press(Key::Char('x')), None);
-        assert!(view.message.starts_with("Delete api/health"));
-        assert_eq!(view.press(Key::Char('j')), None);
-        assert_eq!(view.cursor, Row::Thread("api/health".into()));
-        view.press(Key::Char('x'));
-        assert_eq!(view.press(Key::Char('y')), Some(Job::Delete { id: "api/health".into(), force: false }));
+        assert_eq!(app.press(Key::Char('x')), None);
+        assert!(app.message.starts_with("Delete api/health"));
+        assert_eq!(app.press(Key::Down), None);
+        assert_eq!(app.threads.cursor, Row::Thread("api/health".into()));
+        app.press(Key::Char('x'));
+        assert_eq!(app.press(Key::Char('y')), Some(Job::Delete { id: "api/health".into(), force: false }));
         // On a section there is no thread to act on.
-        view.press(Key::Char('k'));
-        assert_eq!(view.press(Key::Char('s')), None);
+        app.press(Key::Up);
+        assert_eq!(app.press(Key::Char('s')), None);
+        assert_eq!(app.message, "Move to a thread first");
+    }
+
+    #[test]
+    fn the_keys_go_from_panel_to_panel() {
+        let mut app = app(&Panel::ALL);
+        // Down past the last line of the threads is the routines.
+        app.press(Key::Bottom);
+        app.press(Key::Down);
+        assert_eq!(app.focus, 1);
+        assert_eq!(app.press(Key::Enter), Some(Job::Run("triage".into())));
+        app.press(Key::Down);
+        assert_eq!(app.press(Key::Char('s')), Some(Job::Pause("weekly".into())));
+        assert_eq!(app.press(Key::Char('e')), Some(Job::Edit("weekly".into())));
+        app.press(Key::Char('x'));
+        assert_eq!(app.press(Key::Char('y')), Some(Job::DeleteRoutine("weekly".into())));
+        // Down at the last panel's end stays; up from its top goes back.
+        app.press(Key::Down);
+        assert_eq!((app.focus, app.routines.cursor), (1, 1));
+        app.press(Key::Up);
+        app.press(Key::Up);
+        assert_eq!(app.focus, 0);
+        // Tab goes round.
+        app.press(Key::Tab(false));
+        app.press(Key::Tab(false));
+        assert_eq!(app.focus, 0);
+        app.press(Key::Tab(true));
+        assert_eq!(app.focus, 1);
     }
 
     #[test]
     fn the_cursor_follows_its_thread() {
-        let mut view = view();
+        let mut app = app(&[Panel::Threads]);
         // The thread settles: its section is folded, so the cursor is on it.
-        let mut threads = view.threads.clone();
+        let mut threads = app.threads.threads.clone();
         threads[0].state = State::Settled;
-        view.set_threads(threads.clone());
-        assert_eq!(view.cursor, Row::Section(State::Settled));
+        app.threads.set(threads.clone());
+        assert_eq!(app.threads.cursor, Row::Section(State::Settled));
         // The thread is deleted while the cursor is on it.
-        view.press(Key::Char('l'));
-        view.press(Key::Char('j'));
-        let on = match &view.cursor {
+        app.press(Key::Right);
+        app.press(Key::Down);
+        let on = match &app.threads.cursor {
             Row::Thread(id) => id.clone(),
             other => panic!("{other:?}"),
         };
         threads.retain(|t| t.id() != on);
-        view.set_threads(threads);
-        assert_eq!(view.cursor, Row::Section(State::Attn));
+        app.threads.set(threads);
+        assert_eq!(app.threads.cursor, Row::Section(State::Attn));
     }
 
     #[test]
-    fn a_long_list_scrolls_and_fits() {
-        let mut view = View::new(&[]);
-        view.set_threads((0..30).map(|i| thread(State::Attn, &format!("t{i:02}"), "2026-12-18T11:56:00Z")).collect());
-        view.press(Key::Char('G'));
-        // Folded sections below, so the cursor is on the last of them.
-        let lines = plain(&view.frame("mini", 20, 10, at("2026-12-18T12:00:00Z")));
-        assert_eq!(lines.len(), 10);
-        assert_eq!(lines[7], "▸ settled (0)");
-        assert!(lines[2].starts_with("  api/t2"), "{}", lines[2]);
-        assert!(lines.iter().all(|l| l.chars().count() <= 20));
-        assert!(lines[2].ends_with('…'));
+    fn a_long_list_scrolls_to_the_cursor() {
+        let mut app = App::new("mini", &[Panel::Threads], &[]);
+        app.threads.set((0..30).map(|i| thread(State::Attn, &format!("t{i:02}"), "2026-12-18T11:56:00Z")).collect());
+        app.press(Key::Bottom);
+        let lines = screen(&mut app, 40, 10);
+        assert!(lines[7].contains("▌ ▸ settled"), "{}", lines[7]);
+        assert!(lines[5].contains("api/t29"), "{}", lines[5]);
     }
 }

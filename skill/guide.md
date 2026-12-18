@@ -24,8 +24,8 @@ trex list                    # every thread: state, ID, agent, title
 trex list attn working       # only those states
 trex home                    # the home session, made if there is none: the
                              # user's notes and the live list. Not a thread
-# `trex list --watch` is that live list. It is for a person: it takes
-# keys and does not end. Do not run it to read the threads.
+# `trex tui` is those live panels. It is for a person: it takes keys and
+# does not end. Do not run it to read the threads or the routines.
 trex list --json             # all fields: workspace, branch, rex_session,
                              # agent_block, last_message, issue, pr, routine
 trex projects                # the projects trex can find: name, path

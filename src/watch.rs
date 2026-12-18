@@ -47,6 +47,12 @@ fn catch_up() -> Result<()> {
     if let Err(err) = crate::home::ensure_if_none() {
         eprintln!("trex watch: the home session was not made: {err:#}");
     }
+    // A quick terminal that was first shown while no watcher ran.
+    if let Ok(Some(session)) = crate::home::quick_session() {
+        if let Err(err) = crate::home::open_quick(&session) {
+            eprintln!("trex watch: the quick terminal: {err:#}");
+        }
+    }
     // A session that was renamed while no watcher ran.
     let labels = rex::session_labels().unwrap_or_default();
     for thread in store::all()? {
@@ -117,6 +123,11 @@ fn handle(event: &Value) -> Result<()> {
             Some(thread) if !label.is_empty() => crate::follow_label(thread, label),
             _ => Ok(()),
         };
+    }
+    // Rex made the session of its quick terminal.
+    if event["type"] == "session_created" && event["payload"]["session"]["label"] == crate::home::QUICK {
+        let session = event["payload"]["session"]["session_id"].as_str().unwrap_or("");
+        return crate::home::open_quick(session);
     }
     // You closed a thread's session in Rex, so nothing waits for you there:
     // the thread is settled. A session that trex closes is no longer the

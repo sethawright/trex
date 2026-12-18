@@ -107,8 +107,15 @@ enum Cmd {
         #[arg(short, long, conflicts_with_all = ["json", "porcelain"])]
         watch: bool,
     },
+    /// The live panels, with keys: your threads and your routines. It
+    /// runs until Ctrl-C
+    Tui {
+        /// Only these panels [default: the panels of the config's [home]]
+        #[arg(value_enum)]
+        panels: Vec<config::Panel>,
+    },
     /// Make the home session if there is none, and print it: the session
-    /// to be in when no thread has you, with the live thread list beside
+    /// to be in when no thread has you, with the live panels beside
     /// the command of the config's [home]
     Home,
     /// List the projects on this machine: name and path, with a tab between
@@ -251,7 +258,8 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Clean { session: Some(session), force, .. } => clean_session(&session, force),
         Cmd::Clean { thread: None, force: true, .. } => bail!("--force needs a thread or --session"),
         Cmd::Clean { thread, force, dry_run, .. } => clean(thread.as_deref(), force, dry_run),
-        Cmd::List { states, watch: true, .. } => tui::run(&states),
+        Cmd::List { states, watch: true, .. } => tui::run(&[config::Panel::Threads], &states),
+        Cmd::Tui { panels } => tui::run(&panels, &[]),
         Cmd::List { states, json, porcelain, .. } => list(&states, json, porcelain),
         Cmd::Home => home::open(),
         Cmd::Projects => projects(),
@@ -312,21 +320,35 @@ fn new(
     Ok(())
 }
 
-fn routines() -> Result<()> {
+/// A routine as the lists show it.
+pub struct RoutineRow {
+    pub name: String,
+    /// Empty for a file that cannot be read.
+    pub schedule: String,
+    pub project: String,
+    /// enabled, disabled, `on HOST`, or what is wrong with it.
+    pub status: String,
+    /// When its last run started.
+    pub last: Option<String>,
+    pub file: PathBuf,
+}
+
+pub fn routine_rows() -> Result<Vec<RoutineRow>> {
     let jobs = install::routine_jobs()?;
     let threads = store::all()?;
+    let mut rows = Vec::new();
     for (name, routine) in routine::all()? {
         let file = routine::file(&name)?;
-        let last = threads.iter().filter(|t| t.routine.as_deref() == Some(name.as_str())).map(|t| t.created_at.as_str()).max();
-        let last = last.unwrap_or("never");
+        let last = threads.iter().filter(|t| t.routine.as_deref() == Some(name.as_str())).map(|t| t.created_at.clone()).max();
         let routine = match routine.and_then(|a| routine::parse_schedule(&a.schedule).map(|_| a)) {
             Ok(routine) => routine,
             Err(_) => {
-                println!("{name}\t\t\tbroken: edit it\t{last}\t{}", file.display());
+                let status = "broken: edit it".to_string();
+                rows.push(RoutineRow { name, schedule: String::new(), project: String::new(), status, last, file });
                 continue;
             }
         };
-        let on = if !routine.runs_here() {
+        let status = if !routine.runs_here() {
             format!("on {}", routine.host.as_deref().unwrap_or_default())
         } else if !jobs.contains(&name) {
             "not scheduled: run trex install".to_string()
@@ -335,8 +357,16 @@ fn routines() -> Result<()> {
         } else {
             "enabled".to_string()
         };
-        let project = routine.project.as_deref().unwrap_or(config::SCRATCH);
-        println!("{name}\t{}\t{project}\t{on}\t{last}\t{}", routine.schedule, file.display());
+        let project = routine.project.as_deref().unwrap_or(config::SCRATCH).to_string();
+        rows.push(RoutineRow { name, schedule: routine.schedule, project, status, last, file });
+    }
+    Ok(rows)
+}
+
+fn routines() -> Result<()> {
+    for r in routine_rows()? {
+        let last = r.last.as_deref().unwrap_or("never");
+        println!("{}\t{}\t{}\t{}\t{last}\t{}", r.name, r.schedule, r.project, r.status, r.file.display());
     }
     Ok(())
 }

@@ -156,7 +156,8 @@ local function trex(ctx, host, argv, seconds, closing)
     local list, err = api(ctx, host, "session.list")
     local first
     for _, s in ipairs(list and list.sessions or {}) do
-      if s.session_id ~= closing then
+      -- Not in the quick terminal either: the terminal would show there.
+      if s.session_id ~= closing and s.label ~= "quick-terminal" then
         first = s
         break
       end

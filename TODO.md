@@ -188,6 +188,25 @@ decided, what is built, and what is left.
       `rex -C APP do`, which was run by hand; the two keys were not
       pressed.
 
+- [x] `trex tui`: the live list on ratatui, with a routines panel beside
+      the threads panel: run now, enable or disable, edit, delete.
+      `trex tui threads` or `trex tui routines` runs one panel alone.
+      `[home] panels` picks the panels of the home session, and
+      `split = true` gives each a Rex pane of its own. The panels and the
+      enable and disable keys were run in a Rex pane. A home session with
+      `split = true` was not made: the one home session was in use.
+
+- [x] `[home] above` and `below`: more panes over and under the first one,
+      one for each command. With `split`, the routines pane has a fifth of
+      the panels' height. Each pane was opened by hand with the calls that
+      `trex home` makes; a home session made from nothing by `trex home`
+      with these keys was not.
+- [x] `[quick_terminal] command`: the watcher starts it in the session of
+      Rex's quick terminal. Run for a session that was there when the
+      watcher started; not for one made while it ran. The quick terminal
+      does not count as a session to be in, and the Rex actions do not run
+      trex in it.
+
 ## To do
 
 ### Repo

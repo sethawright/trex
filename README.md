@@ -107,7 +107,7 @@ trex new --issue ENG-123                 # from a Linear issue
 trex issues                              # your open Linear issues
 trex list
 trex list attn                           # only the threads that need you
-trex list --watch                        # the list, live, with keys, until Ctrl-C
+trex tui                                 # threads and routines, live, with keys
 trex home                                # the home session; made if there is none
 trex settle                              # the thread of the current directory
 trex reopen api/add-health-check
@@ -235,6 +235,14 @@ workspace = "checkout"
 [home]
 dir = "~/notes"                   # unset: your home folder
 command = ["nvim", "index.md"]    # the left pane; unset: a shell
+above = [["nvim", "todo.md"]]     # more panes above it, one for each command
+below = [["htop"]]                # and below it
+panels = ["threads", "routines"]  # the live panels on the right; unset: both
+split = false                     # true: a Rex pane for each panel
+
+[quick_terminal]
+dir = "~/notes"                   # unset: your home folder
+command = ["nvim", "todo.md"]     # what Rex's quick terminal opens on
 
 [linear]
 # A command that prints a Linear API key. The key is never in this file.
@@ -245,30 +253,66 @@ key_command = ["op", "read", "op://Private/Linear API key/credential"]
 
 The home session is where you are when no thread has you. It is a Rex
 session labelled `home`, and it is not a thread. Its left pane runs the
-`command` of `[home]` in `dir`, with a shell after it. Its right pane is
-`trex list --watch`: the thread list, drawn again as the states change.
+`command` of `[home]` in `dir`, with a shell after it. Each command of
+`above` and `below` has a pane of its own over or under that one. Its right side has the live
+panels of `trex tui`.
 
-The threads that need you are on top. The working and the settled ones are
-below, each folded to one line. These keys work in the list:
+`trex home` makes the session when there is none, and prints it. Settling a
+thread from Rex takes you there. The watcher makes it again whenever the
+last session on a machine closes, the home session itself included, so
+that the machine always has a session to be in.
+
+### The quick terminal
+
+Rex's quick terminal has a session of its own, labelled `quick-terminal`,
+on the host that its settings name. With a `command` in `[quick_terminal]`,
+the watcher on that host starts the command there in place of the shell
+that Rex made the session with, and leaves a shell after it. A quick
+terminal that has more than that one shell is left as it is.
+
+### The live panels
+
+`trex tui` shows your threads and your routines, drawn again as they
+change, with keys to act on them. It runs until Ctrl-C.
+
+```sh
+trex tui                # the panels of [home]: both, unless you set others
+trex tui threads        # one panel alone
+trex tui routines
+```
+
+`[home] panels` lists the panels of the home session, in order. With
+`split = true`, each panel has a Rex pane of its own, one below the other,
+which you can move and resize as any pane. Without it, one pane holds them
+all.
+
+In the threads panel, the threads that need you are on top. The working
+and the settled ones are below, each folded to one line.
 
 | Key | What it does |
 | --- | --- |
-| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up. `g` and `G` go to the top and the bottom. |
+| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up, from one panel into the next. `g` and `G` go to the top and the bottom. |
+| `tab` | The next panel. |
 | `h` `l` | Fold and unfold the section you are in. `enter` on a section does both. |
 | `enter` | Go to the thread's session. A settled thread is reopened first. |
 | `s` | Settle the thread, or reopen it when it is settled. You stay in the list. |
 | `x` | Delete the thread, after `y`: its worktree, branch, and record. An open thread is settled first. It asks again when work would be lost. |
 | `n` | New thread, with the same questions as `trex_new`. |
 
-The list runs on the threads' machine, and the app in front of it can be
-on another one. A jump and the new-thread questions go to the app that
-owns the list's terminal, which is the one you last used it from. `n`
-needs `rex/trex.lua` loaded in the `init.lua` of the threads' machine.
+The routines panel lists the routines of the machine: whether each is on,
+its schedule, its project, and when it last ran.
 
-`trex home` makes the session when there is none, and prints it. Settling a
-thread from Rex takes you there. The watcher makes it again whenever the
-last session on a machine closes, the home session itself included, so
-that the machine always has a session to be in.
+| Key | What it does |
+| --- | --- |
+| `enter` | Start a run now, and go to its thread. |
+| `s` | Enable or disable the routine. |
+| `e` | Edit the routine's file, in a session of its own. |
+| `x` | Delete the routine, after `y`: its file and its schedule. |
+
+The panels run on the threads' machine, and the app in front of them can
+be on another one. A jump and the new-thread questions go to the app that
+owns the panels' terminal, which is the one you last used it from. `n`
+needs `rex/trex.lua` loaded in the `init.lua` of the threads' machine.
 
 ### Agent flags, approvals, and the browser
 

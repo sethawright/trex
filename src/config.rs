@@ -25,6 +25,14 @@
 //! [home]                       # the session `trex home` makes
 //! dir = "~/notes"              # where it starts [default: your home folder]
 //! command = ["nvim", "index.md"]   # its left pane [default: a shell]
+//! above = [["nvim", "todo.md"]]    # more panes above it, one for each command
+//! below = [["htop"]]               # and below it
+//! panels = ["threads", "routines"] # the live panels on the right, in order
+//! split = false                # true: a pane for each panel
+//!
+//! [quick_terminal]              # what Rex's quick terminal opens on
+//! dir = "~/notes"
+//! command = ["nvim", "todo.md"]
 //!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
@@ -89,6 +97,8 @@ pub struct Config {
     pub linear: Linear,
     #[serde(default)]
     pub home: Home,
+    #[serde(default)]
+    pub quick_terminal: QuickTerminal,
     /// Settings for each agent, by its name: claude, codex, pi.
     #[serde(default)]
     agents: HashMap<String, AgentSettings>,
@@ -109,6 +119,64 @@ pub struct Home {
     /// What its left pane runs, with a shell after it. Empty: a shell.
     #[serde(default)]
     pub command: Vec<String>,
+    /// More commands, each in a pane of its own below the first, with a
+    /// shell after it.
+    #[serde(default)]
+    pub below: Vec<Vec<String>>,
+    /// As `below`, for panes above the first, the first listed on top.
+    #[serde(default)]
+    pub above: Vec<Vec<String>>,
+    /// The live panels on its right. Unset: every panel.
+    panels: Option<Vec<Panel>>,
+    /// True: each panel has a pane of its own, one below the other.
+    /// False: one pane holds them all.
+    #[serde(default)]
+    pub split: bool,
+}
+
+/// What Rex's quick terminal opens on. Rex makes its session, labelled
+/// `quick-terminal`, and the watcher starts the command in it.
+#[derive(Debug, Default, Deserialize)]
+pub struct QuickTerminal {
+    /// The folder the command starts in. Unset: your home folder.
+    dir: Option<String>,
+    /// What it runs, with a shell after it. Empty: Rex's own shell stays.
+    #[serde(default)]
+    pub command: Vec<String>,
+}
+
+/// A part of `trex tui`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Panel {
+    /// Your threads, by state
+    Threads,
+    /// Your routines
+    Routines,
+}
+
+impl Panel {
+    pub const ALL: [Panel; 2] = [Panel::Threads, Panel::Routines];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Panel::Threads => "threads",
+            Panel::Routines => "routines",
+        }
+    }
+}
+
+impl Home {
+    /// The panels, each once. None listed is every panel.
+    pub fn panels(&self) -> Vec<Panel> {
+        let mut panels: Vec<Panel> = Vec::new();
+        for panel in self.panels.as_deref().unwrap_or(&Panel::ALL) {
+            if !panels.contains(panel) {
+                panels.push(*panel);
+            }
+        }
+        if panels.is_empty() { Panel::ALL.to_vec() } else { panels }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -240,6 +308,13 @@ impl Config {
 
     pub fn home_dir(&self) -> Result<PathBuf> {
         match &self.home.dir {
+            Some(dir) => expand(dir),
+            None => store::home(),
+        }
+    }
+
+    pub fn quick_terminal_dir(&self) -> Result<PathBuf> {
+        match &self.quick_terminal.dir {
             Some(dir) => expand(dir),
             None => store::home(),
         }

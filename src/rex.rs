@@ -80,17 +80,35 @@ pub fn session_by_label(label: &str) -> Result<Option<String>> {
     Ok(session_labels()?.into_iter().find(|(_, l)| l == label).map(|(id, _)| id))
 }
 
-/// Puts a terminal that runs `command` in `cwd` on the right of `block`,
-/// with `ratio` percent of the width. The focus stays where it is.
-pub fn split(session_id: &str, block: &str, cwd: &Path, label: &str, ratio: u8, command: &[String]) -> Result<()> {
+/// Puts a terminal that runs `command` in `cwd` beside `block`, on its
+/// `side`: right, left, above, or below. It gets `ratio` percent of the
+/// split. The focus stays where it is. Returns the new terminal.
+pub fn split(session_id: &str, block: &str, side: &str, cwd: &Path, label: &str, ratio: u8, command: &[String]) -> Result<String> {
     let cwd = cwd.to_str().context("the path is not UTF-8")?;
     let ratio = ratio.to_string();
     let mut args = vec![
-        "split", "-s", session_id, "-b", block, "--split=right", "--ratio", &ratio, "--focus=false", "--label", label,
-        "--cwd", cwd, "--",
+        "split", "-s", session_id, "-b", block, "--split", side, "--ratio", &ratio, "--focus=false", "--label", label,
+        "--cwd", cwd, "--json", "--",
     ];
     args.extend(command.iter().map(String::as_str));
-    rex(&args).map(|_| ())
+    let out = rex(&args)?;
+    let reply: Value = serde_json::from_str(&out).context("rex split did not print JSON")?;
+    reply["block_ids"][0].as_str().map(str::to_string).with_context(|| format!("rex split named no terminal: {}", out.trim()))
+}
+
+/// The terminals of a session: the ID and the label of each.
+pub fn blocks(session_id: &str) -> Result<Vec<(String, String)>> {
+    let out = rex(&["block", "ls", "-s", session_id, "--json"])?;
+    let reply: Value = serde_json::from_str(&out).context("rex block ls did not print JSON")?;
+    let blocks = reply.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(blocks
+        .iter()
+        .filter_map(|b| Some((b.get("block_id")?.as_str()?.to_string(), b.get("label").and_then(Value::as_str).unwrap_or("").to_string())))
+        .collect())
+}
+
+pub fn close_block(session_id: &str, block: &str) -> Result<()> {
+    rex(&["block", "close", "-s", session_id, block]).map(|_| ())
 }
 
 /// The client that owns a terminal: the app in front of it, as far as Rex
