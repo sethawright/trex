@@ -82,6 +82,7 @@ trex reopen PROJECT/NAME     # open a session again and resume the agent
 trex delete PROJECT/NAME     # remove the worktree, branch, and record
 trex clean                   # delete settled threads whose PR is done
 trex sync                    # look up pull requests and issues now
+trex tui usage               # how full the plan limits of Claude and Codex are
 ```
 
 - `trex settle` with no name settles the thread of the current directory.

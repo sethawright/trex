@@ -256,7 +256,7 @@ above = [["nvim", "todo.md"]]     # more panes above it, one for each command
 below = [["htop"]]                # and below it
 even = true                       # the left panes are equally high; unset: the first is twice as high
 chat = ["claude"]                 # an agent to ask, under the threads; unset: none
-panels = ["threads", "routines"]  # the live panels on the right; unset: both
+panels = ["threads", "routines", "usage"]  # the live panels on the right; unset: the first two
 split = false                     # true: a Rex pane for each panel
 
 [quick_terminal]
@@ -299,6 +299,35 @@ committed yet. Of the thread's pull request, `{pr}` is the number,
 Each tab is opened once in a session and does not take the focus. When you
 close one, it stays closed until the thread is reopened. A routine's run
 gets its tabs when it becomes yours.
+
+### The usage panel
+
+`trex tui usage`, or `"usage"` in the `panels` of `[home]`, shows how full
+each agent's plan limits are: a line for each window, such as five hours or
+a week, with how much is used and when the window is empty again.
+
+```text
+claude 5h   ████████░░░░░░░░  50%    limit in 1h 0m  resets in 4h 0m
+       week ███████░░░░░░░░░  41%                   resets in 2d 18h
+codex  week ███░░░░░░░░░░░░░  16%                    resets in 3d 2h
+```
+
+`limit in` is there when the use so far in the window, if it goes on at the
+same rate, hits the limit before the window is empty again.
+
+trex reads no credentials and asks no server. Each agent says what it knows
+on your machine, so a number is as new as that agent's last answer:
+
+- **Codex** writes its limits in the files of its sessions. Nothing to set.
+- **Claude Code** gives its limits to a status line command. Make
+  `trex statusline` that command, in `~/.claude/settings.json`. It keeps the
+  limits and prints nothing:
+
+  ```json
+  "statusLine": { "type": "command", "command": "trex statusline", "refreshInterval": 60 }
+  ```
+
+`read 3h ago` on a line says that the agent was not used for that long.
 
 ### The home session
 

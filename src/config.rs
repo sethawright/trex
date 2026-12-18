@@ -38,7 +38,7 @@
 //! below = [["htop"]]               # and below it
 //! even = true                  # the left panes are equally high
 //! chat = ["claude"]            # an agent to ask, under the threads
-//! panels = ["threads", "routines"] # the live panels on the right, in order
+//! panels = ["threads", "routines", "usage"] # the live panels on the right
 //! split = false                # true: a pane for each panel
 //!
 //! [quick_terminal]              # what Rex's quick terminal opens on
@@ -216,7 +216,7 @@ pub struct Home {
     /// on the right, under the threads, with a shell after it. Empty: none.
     #[serde(default)]
     pub chat: Vec<String>,
-    /// The live panels on its right. Unset: every panel.
+    /// The live panels on its right. Unset: the threads and the routines.
     panels: Option<Vec<Panel>>,
     /// True: each panel has a pane of its own, one below the other.
     /// False: one pane holds them all.
@@ -243,6 +243,8 @@ pub enum Panel {
     Threads,
     /// Your routines
     Routines,
+    /// How much of each agent's plan is used
+    Usage,
 }
 
 impl Panel {
@@ -252,6 +254,7 @@ impl Panel {
         match self {
             Panel::Threads => "threads",
             Panel::Routines => "routines",
+            Panel::Usage => "usage",
         }
     }
 }

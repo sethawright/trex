@@ -1,7 +1,8 @@
 //! `trex tui`: the live panels, with keys. The threads panel has the
 //! threads that need you on top and open; the working and the settled ones
 //! are below, each folded to one line until you open it. The routines
-//! panel lists the routines of this machine.
+//! panel lists the routines of this machine. The usage panel shows how
+//! full each agent's plan limits are.
 //!
 //! The panels run in a terminal on the threads' machine, and the app in
 //! front of it can be on another one. So a jump to a session, and the
@@ -25,6 +26,7 @@ use crate::config::{Config, Panel};
 use crate::rex;
 use crate::routine;
 use crate::store::{self, State, Thread};
+use crate::usage::Usage;
 use crate::RoutineRow;
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -464,6 +466,64 @@ impl Routines {
     }
 }
 
+/// `12m`, `2h 10m`, `3d 4h`: a time from now, in its two largest parts.
+fn span(secs: i64) -> String {
+    let minutes = secs.max(0) / 60;
+    match minutes {
+        0 => "<1m".to_string(),
+        1..=59 => format!("{minutes}m"),
+        60..=1439 => format!("{}h {}m", minutes / 60, minutes % 60),
+        _ => format!("{}d {}h", minutes / 1440, minutes % 1440 / 60),
+    }
+}
+
+/// The usage panel: a line for each window of each agent's limits.
+fn usage_lines(agents: &[(&'static str, Option<Usage>)], width: usize, now: chrono::DateTime<chrono::Utc>) -> Vec<Line<'static>> {
+    let cells = if width >= 64 { 16 } else { 8 };
+    let mut lines = Vec::new();
+    for (agent, usage) in agents {
+        let name = |first: bool| Span::styled(format!("{:<7}", if first { agent } else { "" }), bold());
+        let Some(usage) = usage else {
+            lines.push(Line::from(vec![name(true), Span::styled("no limits read yet", dim())]));
+            continue;
+        };
+        // An agent that was not used for a while has old numbers.
+        let read = (now - usage.as_of).num_seconds();
+        for (i, window) in usage.windows.iter().enumerate() {
+            let over = window.is_over(now);
+            let used = if over { 0.0 } else { window.used.clamp(0.0, 100.0) };
+            let wall = window.wall_in(now);
+            let color = match used {
+                _ if wall.is_some() => Color::Red,
+                u if u >= 85.0 => Color::Red,
+                u if u >= 60.0 => Color::Yellow,
+                _ => Color::Green,
+            };
+            let full = (used / 100.0 * cells as f64).round() as usize;
+            let left = vec![
+                name(i == 0),
+                Span::raw(format!("{:<5}", window.name())),
+                Span::styled("█".repeat(full), Style::new().fg(color)),
+                Span::styled("░".repeat(cells - full), dim()),
+                Span::styled(format!(" {used:>3.0}%"), bold().fg(color)),
+            ];
+            let mut right = Vec::new();
+            match wall {
+                Some(0) => right.push(Span::styled("at the limit  ", bold().fg(Color::Red))),
+                Some(secs) => right.push(Span::styled(format!("limit in {}  ", span(secs)), bold().fg(Color::Red))),
+                None => {}
+            }
+            let resets = if over { "was reset".to_string() } else { format!("resets in {}", span(window.resets_at - now.timestamp())) };
+            right.push(Span::styled(resets, dim()));
+            if i == 0 && read >= 900 {
+                right.push(Span::styled(format!("  read {} ago", span(read)), dim()));
+            }
+            lines.push(spread(left, right, width));
+        }
+    }
+    lines
+}
+
 /// Every panel, and which one has the keys.
 struct App {
     host: String,
@@ -471,6 +531,10 @@ struct App {
     focus: usize,
     threads: Threads,
     routines: Routines,
+    usage: Vec<(&'static str, Option<Usage>)>,
+    /// When the usage was read. It is read less often than the rest: it
+    /// changes slowly, and Codex's is in many files.
+    usage_read: Option<std::time::Instant>,
     message: String,
     /// The message is of a failure.
     failed: bool,
@@ -492,6 +556,8 @@ impl App {
             focus: 0,
             threads: Threads::new(states),
             routines: Routines::default(),
+            usage: Vec::new(),
+            usage_read: None,
             message: String::new(),
             failed: false,
             confirm: None,
@@ -517,6 +583,10 @@ impl App {
             if let Ok(rows) = crate::routine_rows() {
                 self.routines.set(rows);
             }
+        }
+        if self.has(Panel::Usage) && self.usage_read.is_none_or(|then| then.elapsed() >= Duration::from_secs(20)) {
+            self.usage = crate::usage::all();
+            self.usage_read = Some(std::time::Instant::now());
         }
     }
 
@@ -568,7 +638,11 @@ impl App {
                 Step::Say(format!("{what}: o opens it, c copies its link"))
             }
             _ if threads => self.threads.press(key),
-            _ => self.routines.press(key),
+            _ if self.panels[self.focus] == Panel::Routines => self.routines.press(key),
+            // The usage has nothing to move on.
+            Key::Up => Step::Leave(true),
+            Key::Down => Step::Leave(false),
+            _ => Step::Stay,
         };
         match step {
             Step::Stay => {}
@@ -596,7 +670,12 @@ impl App {
         let mut hints = match self.panels[self.focus] {
             Panel::Threads => vec![("j/k", "move"), ("h/l", "fold"), ("enter", "open"), ("s", "settle/reopen"), ("x", "delete"), ("po/pc", "pr"), ("lo/lc", "linear")],
             Panel::Routines => vec![("j/k", "move"), ("enter", "run now"), ("s", "enable/disable"), ("e", "edit"), ("x", "delete")],
+            Panel::Usage => Vec::new(),
         };
+        // The usage alone has no keys but q.
+        if self.panels.iter().all(|p| *p == Panel::Usage) {
+            return hints;
+        }
         hints.push(("n", "new thread"));
         hints.push(("r", "new routine"));
         if self.panels.len() > 1 {
@@ -627,11 +706,14 @@ impl App {
         // The routines take the lines they need, up to a third; the
         // threads take the rest.
         let need = self.routines.rows.len().max(1) as u16 + 2;
+        // The usage takes its lines, one for each window, as far as they fit.
+        let windows: usize = self.usage.iter().map(|(_, u)| u.as_ref().map_or(1, |u| u.windows.len().max(1))).sum();
         let constraints: Vec<Constraint> = self
             .panels
             .iter()
             .map(|panel| match panel {
                 Panel::Routines if self.panels.len() > 1 => Constraint::Length(need.min((body.height / 3).max(3))),
+                Panel::Usage if self.panels.len() > 1 => Constraint::Length((windows.max(1) as u16 + 2).min((body.height / 3).max(3))),
                 _ => Constraint::Fill(1),
             })
             .collect();
@@ -676,14 +758,21 @@ impl App {
                 Line::from(spans)
             }
             Panel::Routines => Line::from(Span::styled(format!(" {} ", self.routines.rows.len()), dim())),
+            Panel::Usage => Line::default(),
         };
         block = block.title_bottom(summary.right_aligned());
+        if panel == Panel::Usage {
+            let width = block.inner(area).width as usize;
+            frame.render_widget(Paragraph::new(usage_lines(&self.usage, width, now)).block(block), area);
+            return;
+        }
 
         // The cursor's mark takes two columns of each line.
         let width = block.inner(area).width.saturating_sub(2) as usize;
         let (lines, at) = match panel {
             Panel::Threads => (self.threads.lines(width, now), self.threads.at()),
             Panel::Routines => (self.routines.lines(width, now), self.routines.cursor),
+            Panel::Usage => unreachable!("the usage panel is drawn above"),
         };
         if panel == Panel::Routines && self.routines.rows.is_empty() {
             let none = Span::styled("No routines. Make one with: trex routine new NAME", dim());
@@ -698,6 +787,7 @@ impl App {
         let state = match panel {
             Panel::Threads => &mut self.threads.list,
             Panel::Routines => &mut self.routines.list,
+            Panel::Usage => unreachable!("the usage panel is drawn above"),
         };
         state.select(Some(at));
         frame.render_stateful_widget(list, area, state);
@@ -1186,5 +1276,41 @@ mod tests {
         assert!(lines.contains("▌ ▸ settled"), "{lines}");
         assert!(lines.contains("api/t29"), "{lines}");
         assert!(!lines.contains("api/t00"), "{lines}");
+    }
+
+    #[test]
+    fn the_usage_panel_shows_each_window() {
+        use crate::usage::Window;
+        let now = at("2026-12-18T12:00:00Z");
+        let window = |minutes, used, left: i64| Window { minutes, used, resets_at: now.timestamp() + left * 60 };
+        let mut app = App::new("mini", &[Panel::Usage], &[]);
+        app.usage_read = Some(std::time::Instant::now());
+        app.usage = vec![
+            // Half of five hours in one hour: the limit is an hour away.
+            ("claude", Some(Usage { windows: vec![window(300, 50.0, 240), window(10080, 41.0, 4000)], as_of: now })),
+            ("codex", Some(Usage { windows: vec![window(10080, 16.0, -5)], as_of: at("2026-12-18T09:00:00Z") })),
+            ("pi", None),
+        ];
+        let lines = screen(&mut app, 72, 7);
+        assert_eq!(
+            &lines[..6],
+            [
+                "╭ usage ───────────────────────────────────────────────────────── mini ╮",
+                "│ claude 5h   ████████░░░░░░░░  50%    limit in 1h 0m  resets in 4h 0m │",
+                "│        week ███████░░░░░░░░░  41%                   resets in 2d 18h │",
+                "│ codex  week ░░░░░░░░░░░░░░░░   0%          was reset  read 3h 0m ago │",
+                "│ pi     no limits read yet                                            │",
+                "╰──────────────────────────────────────────────────────────────────────╯",
+            ]
+            .map(|l: &str| l.to_string())
+        );
+        // j and k leave it for the panel beside it.
+        let mut app = App::new("mini", &[Panel::Routines, Panel::Usage], &[]);
+        app.usage_read = Some(std::time::Instant::now());
+        app.press(Key::Tab(false));
+        assert_eq!(app.focus, 1);
+        assert_eq!(app.press(Key::Enter), None);
+        app.press(Key::Up);
+        assert_eq!(app.focus, 0);
     }
 }

@@ -14,6 +14,7 @@ mod rex;
 mod skill;
 mod store;
 mod tui;
+mod usage;
 mod watch;
 
 use std::os::unix::process::CommandExt;
@@ -120,6 +121,9 @@ enum Cmd {
     /// to be in when no thread has you, with the live panels beside
     /// the command of the config's [home]
     Home,
+    /// For Claude Code's statusLine: keep the plan limits that it gives on
+    /// the standard input, for the usage panel, and print nothing
+    Statusline,
     /// List the projects on this machine: name and path, with a tab between
     Projects,
     /// Print the config's default_host, or nothing when there is none
@@ -267,6 +271,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Tui { panels } => tui::run(&panels, &[]),
         Cmd::List { states, json, porcelain, .. } => list(&states, json, porcelain),
         Cmd::Home => home::open(),
+        Cmd::Statusline => usage::statusline(),
         Cmd::Projects => projects(),
         Cmd::Host => {
             println!("{}", Config::load()?.default_host.unwrap_or_default());
