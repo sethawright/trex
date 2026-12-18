@@ -44,9 +44,12 @@ local SEP = " @@ "
 local NO_PROJECT = "none"
 
 -- Runs trex with the script's arguments. The server's PATH has no trex, and
--- no rex or claude for trex to call.
+-- no rex or claude for trex to call. The folders where the Rex app keeps
+-- its CLI go last, for a machine that has no rex in the usual ones.
 local TREX = [[
-PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH
+PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+PATH="$PATH:$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+PATH="$PATH:/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"; export PATH
 tab=$(printf '\t')
 if command -v trex >/dev/null; then
   { trex "$@" 2>&1 || echo "@@failed"; } | sed "s/$tab/ @@ /g"
