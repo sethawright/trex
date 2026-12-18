@@ -1,8 +1,8 @@
 //! How much of each agent's plan is used: the windows of its limits, how
 //! full each is, and when it is empty again.
 //!
-//! trex reads no agent's credentials and asks no server. Each agent says
-//! what it knows on your machine:
+//! Unasked, trex reads no agent's credentials and asks no server. Each
+//! agent says what it knows on your machine:
 //!
 //! - Claude Code gives its limits to a status line command. `trex
 //!   statusline` is that command: it keeps what it is given, and prints
@@ -10,8 +10,15 @@
 //! - Codex writes its limits in the files of its sessions.
 //!
 //! So a number is as new as the agent's last answer from its server.
+//!
+//! Claude Code gives a status line the five hours and the week alone. With
+//! `[usage] ask_claude = true`, trex asks Anthropic for the rest as Claude
+//! Code's own `/usage` does, with Claude Code's sign-in: the limit of one
+//! model, and the usage credits.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -32,8 +39,11 @@ pub struct Window {
     pub minutes: i64,
     /// From 0 to 100.
     pub used: f64,
-    /// When the window is empty again, in seconds since 1970.
+    /// When the window is empty again, in seconds since 1970. 0: not known.
     pub resets_at: i64,
+    /// What to say of it in place of that time: the money, for credits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl Window {
@@ -52,7 +62,7 @@ impl Window {
 
     /// The window was emptied since it was read: nothing of it is used.
     pub fn is_over(&self, now: DateTime<Utc>) -> bool {
-        self.resets_at <= now.timestamp()
+        self.detail.is_none() && self.resets_at <= now.timestamp()
     }
 
     /// The seconds until the limit is hit, if the use goes on at the rate
@@ -117,7 +127,7 @@ fn claude_window(key: &str, value: &Value) -> Option<Window> {
             None => (Some(key.replace('_', " ")), 0),
         },
     };
-    Some(Window { label, minutes, used, resets_at })
+    Some(Window { label, minutes, used, resets_at, detail: None })
 }
 
 impl Kept {
@@ -128,7 +138,7 @@ impl Kept {
         let mut windows: Vec<Window> = CLAUDE_WINDOWS
             .iter()
             .map(|(key, minutes)| {
-                let none = Window { label: None, minutes: *minutes, used: 0.0, resets_at: 0 };
+                let none = Window { label: None, minutes: *minutes, used: 0.0, resets_at: 0, detail: None };
                 self.rate_limits.get(*key).and_then(|v| claude_window(key, v)).unwrap_or(none)
             })
             .collect();
@@ -182,8 +192,178 @@ pub fn statusline() -> Result<()> {
     Ok(())
 }
 
+fn asked_file() -> Result<PathBuf> {
+    Ok(store::state_dir()?.join("usage/claude-asked.json"))
+}
+
+/// How long an answer from Anthropic is used before it is asked again.
+const ASK_EVERY: i64 = 300;
+
+/// Claude Code's sign-in token, from where Claude Code keeps it: the
+/// macOS Keychain, or a file. None when there is none, or when it is too
+/// old: Claude Code makes a new one when it is next used, and trex does
+/// not.
+fn claude_token(now: DateTime<Utc>) -> Option<String> {
+    let keychain = Command::new("security")
+        .args(["find-generic-password", "-s", "Claude Code-credentials", "-w"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    let text = keychain.or_else(|| std::fs::read_to_string(store::home().ok()?.join(".claude/.credentials.json")).ok())?;
+    let sign_in: Value = serde_json::from_str(&text).ok()?;
+    let sign_in = sign_in.get("claudeAiOauth")?;
+    let good_until = sign_in.get("expiresAt").and_then(Value::as_i64).unwrap_or(0) / 1000;
+    (good_until > now.timestamp() + 60).then(|| sign_in.get("accessToken")?.as_str().map(str::to_string)).flatten()
+}
+
+/// `7.65` from 765 with two decimal places.
+fn money(minor: f64, places: u32) -> String {
+    format!("{:.*}", places as usize, minor / 10f64.powi(places as i32))
+}
+
+/// The limits in Anthropic's answer: the windows of the plan, the limit of
+/// one model, and the usage credits, which pay for work past the plan.
+fn from_claude_answer(answer: &Value, now: DateTime<Utc>) -> Option<Usage> {
+    let time = |v: &Value| v.as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map_or(0, |t| t.timestamp());
+    let mut windows = Vec::new();
+    let mut notes = Vec::new();
+    for limit in answer.get("limits").and_then(Value::as_array).into_iter().flatten() {
+        let kind = limit.get("kind").and_then(Value::as_str).unwrap_or("");
+        let (label, minutes) = match kind {
+            "session" => (None, 300),
+            "weekly_all" => (None, 10080),
+            _ => {
+                let model = limit.pointer("/scope/model/display_name").and_then(Value::as_str);
+                let name = model.or_else(|| limit.get("scope_key").and_then(Value::as_str)).unwrap_or(kind);
+                (Some(name.to_lowercase().replace('_', " ")), if kind.starts_with("weekly") { 10080 } else { 0 })
+            }
+        };
+        let used = limit.get("percent_precise").or_else(|| limit.get("percent")).and_then(Value::as_f64);
+        let Some(used) = used else {
+            continue;
+        };
+        windows.push(Window { label, minutes, used, resets_at: limit.get("resets_at").map_or(0, time), detail: None });
+    }
+    // An answer of before `limits`: the two windows by their own names.
+    if windows.is_empty() {
+        for (key, minutes) in CLAUDE_WINDOWS {
+            if let Some(used) = answer.pointer(&format!("/{key}/utilization")).and_then(Value::as_f64) {
+                let resets_at = answer.pointer(&format!("/{key}/resets_at")).map_or(0, time);
+                windows.push(Window { label: None, minutes, used, resets_at, detail: None });
+            }
+        }
+    }
+    for key in ["five_hour", "seven_day"] {
+        if let Some(reason) = answer.pointer(&format!("/{key}/locked_reason")).and_then(Value::as_str) {
+            notes.push(format!("locked: {}", reason.replace('_', " ")));
+        }
+    }
+    if let Some(extra) = answer.get("extra_usage").filter(|e| e.get("is_enabled").and_then(Value::as_bool) == Some(true)) {
+        let places = extra.get("decimal_places").and_then(Value::as_u64).unwrap_or(2) as u32;
+        let used = extra.get("used_credits").and_then(Value::as_f64).unwrap_or(0.0);
+        let limit = extra.get("monthly_limit").and_then(Value::as_f64);
+        let sign = if extra.get("currency").and_then(Value::as_str) == Some("USD") { "$" } else { "" };
+        let detail = match limit {
+            Some(limit) => format!("{sign}{} of {sign}{}", money(used, places), money(limit, places)),
+            None => format!("{sign}{} used", money(used, places)),
+        };
+        let percent = extra.get("utilization").and_then(Value::as_f64).unwrap_or(0.0);
+        windows.push(Window { label: Some("credits".to_string()), minutes: 0, used: percent, resets_at: 0, detail: Some(detail) });
+        if extra.get("spend_limit_reached").and_then(Value::as_bool) == Some(true) {
+            notes.push("credit limit reached".to_string());
+        }
+    }
+    (!windows.is_empty()).then_some(Usage { windows, as_of: now, notes })
+}
+
+/// Asks Anthropic for the limits and keeps the answer. curl reads the
+/// token from its standard input, so the token is in no argument list.
+fn ask_claude() -> Result<()> {
+    let now = Utc::now();
+    let token = claude_token(now).context("no Claude Code sign-in that is still good")?;
+    let config = format!(
+        "url = \"{}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"anthropic-beta: oauth-2025-04-20\"\n",
+        // TREX_CLAUDE_USAGE_URL: another server, for tests.
+        std::env::var("TREX_CLAUDE_USAGE_URL").unwrap_or_else(|_| "https://api.anthropic.com/api/oauth/usage".to_string()),
+    );
+    let mut child = Command::new("curl")
+        .args(["--silent", "--show-error", "--fail", "--max-time", "10", "--config", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("cannot run curl")?;
+    child.stdin.take().context("curl has no input")?.write_all(config.as_bytes())?;
+    let out = child.wait_with_output()?;
+    let answer: Value = serde_json::from_slice(&out.stdout).context("Anthropic did not answer with JSON")?;
+    let usage = from_claude_answer(&answer, now).context("Anthropic's answer has no limits")?;
+    let path = asked_file()?;
+    std::fs::create_dir_all(path.parent().context("the usage file has no folder")?)?;
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_string(&usage)?)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Asks Anthropic again, away from the screen, when the last answer is
+/// old. The file's own time counts, so that a failure is not asked again
+/// at once, and so that two panels do not both ask.
+fn ask_claude_when_due() {
+    let Ok(path) = asked_file() else {
+        return;
+    };
+    let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    if age.is_some_and(|age| age.as_secs() < ASK_EVERY as u64) || ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if ask_claude().is_err() {
+            // The old answer, or none, with a new time: asked again later.
+            let old = std::fs::read(&path).unwrap_or_default();
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&path, old);
+        }
+        ASKING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// What Anthropic answered and what Claude Code gave a status line, as
+/// one. The answer has more limits. A status line has the five hours and
+/// the week alone, but each minute, so its newer numbers take the place
+/// of the answer's.
+fn merge(asked: Option<Usage>, given: Option<Usage>) -> Option<Usage> {
+    let (mut asked, given) = match (asked, given) {
+        (Some(asked), Some(given)) => (asked, given),
+        (asked, given) => return asked.or(given),
+    };
+    if given.as_of > asked.as_of {
+        for new in given.windows.into_iter().filter(|w| w.resets_at != 0) {
+            match asked.windows.iter_mut().find(|w| w.label == new.label && w.minutes == new.minutes) {
+                Some(old) => *old = new,
+                None => asked.windows.push(new),
+            }
+        }
+        asked.as_of = given.as_of;
+    }
+    Some(asked)
+}
+
 pub fn claude() -> Option<Usage> {
-    kept().map(|kept| kept.usage())
+    let ask = crate::config::Config::load().is_ok_and(|config| config.usage.ask_claude);
+    let asked = if ask {
+        ask_claude_when_due();
+        asked_file().ok().and_then(|path| serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok())
+    } else {
+        None
+    };
+    merge(asked, kept().map(|kept| kept.usage()))
 }
 
 /// The limits in one line of a Codex session's file, with the line's time.
@@ -197,6 +377,7 @@ fn from_codex_line(line: &str) -> Option<Usage> {
             minutes: w.get("window_minutes")?.as_i64()?,
             used: w.get("used_percent")?.as_f64()?,
             resets_at: w.get("resets_at")?.as_i64()?,
+            detail: None,
         })
     };
     let mut windows: Vec<Window> = [window("primary"), window("secondary")].into_iter().flatten().collect();
@@ -354,7 +535,7 @@ mod tests {
     #[test]
     fn a_wall_is_ahead_when_the_use_is_faster_than_the_window() {
         let now = at("2026-12-18T12:00:00Z");
-        let window = |used: f64, left_minutes: i64| Window { label: None, minutes: 300, used, resets_at: now.timestamp() + left_minutes * 60 };
+        let window = |used: f64, left_minutes: i64| Window { label: None, detail: None, minutes: 300, used, resets_at: now.timestamp() + left_minutes * 60 };
         // Half used with four of five hours left: the rest lasts one hour.
         assert_eq!(window(50.0, 240).wall_in(now), Some(3600));
         // Half used with one hour left: there is room.
@@ -364,6 +545,65 @@ mod tests {
         assert_eq!(window(100.0, 60).wall_in(now), Some(0));
         assert!(window(90.0, -1).is_over(now));
         assert_eq!(window(90.0, -1).wall_in(now), None);
-        assert_eq!(Window { label: None, minutes: 4320, used: 0.0, resets_at: 0 }.name(), "3d");
+        assert_eq!(Window { label: None, detail: None, minutes: 4320, used: 0.0, resets_at: 0 }.name(), "3d");
+    }
+
+    #[test]
+    fn reads_what_anthropic_answers() {
+        let now = at("2026-12-18T12:00:00Z");
+        let answer = json!({
+            "five_hour": { "utilization": 7.0, "resets_at": "2026-12-19T01:40:00+00:00", "locked_reason": null },
+            "seven_day": { "utilization": 38.0, "resets_at": "2026-12-24T02:00:00+00:00", "locked_reason": "weekly_limit" },
+            "extra_usage": { "is_enabled": true, "monthly_limit": 2000, "used_credits": 765.0, "utilization": 38.25,
+                "currency": "USD", "decimal_places": 2, "spend_limit_reached": true },
+            "limits": [
+                { "kind": "session", "percent": 7, "percent_precise": 6.5, "resets_at": "2026-12-19T01:40:00+00:00", "scope": null },
+                { "kind": "weekly_all", "percent": 38, "resets_at": "2026-12-24T02:00:00+00:00", "scope": null },
+                { "kind": "weekly_scoped", "percent": 75, "percent_precise": 74.3, "resets_at": "2026-12-24T02:00:00+00:00",
+                  "scope": { "model": { "id": null, "display_name": "Fable" }, "surface": null }, "scope_key": "fable" }
+            ]
+        });
+        let usage = from_claude_answer(&answer, now).unwrap();
+        let shown: Vec<_> = usage.windows.iter().map(|w| (w.name(), w.used, w.minutes, w.detail.clone())).collect();
+        assert_eq!(
+            shown,
+            [
+                ("5h".into(), 6.5, 300, None),
+                ("week".into(), 38.0, 10080, None),
+                ("fable".into(), 74.3, 10080, None),
+                ("credits".into(), 38.25, 0, Some("$7.65 of $20.00".into())),
+            ]
+        );
+        assert_eq!(usage.windows[0].resets_at, at("2026-12-19T01:40:00Z").timestamp());
+        assert_eq!(usage.notes, ["locked: weekly limit", "credit limit reached"]);
+        // Credits have no time to be over at.
+        assert!(!usage.windows[3].is_over(now));
+        // An answer with no `limits`: the two windows by their names.
+        let old = json!({ "five_hour": { "utilization": 7.0, "resets_at": "2026-12-19T01:40:00+00:00" } });
+        assert_eq!(from_claude_answer(&old, now).unwrap().windows[0].name(), "5h");
+        assert_eq!(from_claude_answer(&json!({}), now), None);
+    }
+
+    #[test]
+    fn a_newer_status_line_takes_the_place_of_the_answers_windows() {
+        let window = |label: Option<&str>, minutes, used| Window { label: label.map(str::to_string), minutes, used, resets_at: 9, detail: None };
+        let asked = Usage {
+            windows: vec![window(None, 300, 7.0), window(None, 10080, 38.0), window(Some("fable"), 10080, 75.0)],
+            as_of: at("2026-12-18T12:00:00Z"),
+            notes: vec![],
+        };
+        let given = |time: &str| Usage {
+            // The five hours were not given: that window has no time.
+            windows: vec![Window { resets_at: 0, ..window(None, 300, 0.0) }, window(None, 10080, 40.0)],
+            as_of: at(time),
+            notes: vec![],
+        };
+        let merged = merge(Some(asked.clone()), Some(given("2026-12-18T12:03:00Z"))).unwrap();
+        assert_eq!(merged.windows.iter().map(|w| w.used).collect::<Vec<_>>(), [7.0, 40.0, 75.0]);
+        assert_eq!(merged.as_of, at("2026-12-18T12:03:00Z"));
+        // An older status line changes nothing.
+        assert_eq!(merge(Some(asked.clone()), Some(given("2026-12-18T11:00:00Z"))), Some(asked.clone()));
+        assert_eq!(merge(None, Some(given("2026-12-18T11:00:00Z"))).unwrap().windows.len(), 2);
+        assert_eq!(merge(Some(asked.clone()), None), Some(asked));
     }
 }

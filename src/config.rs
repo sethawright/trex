@@ -45,6 +45,9 @@
 //! dir = "~/notes"
 //! command = ["nvim", "todo.md"]
 //!
+//! [usage]
+//! ask_claude = true            # ask Anthropic for Claude's limits, with its sign-in
+//!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
 //! key_command = ["op", "read", "op://Private/Linear API key/credential"]
@@ -180,6 +183,8 @@ pub struct Config {
     #[serde(default)]
     pub home: Home,
     #[serde(default)]
+    pub usage: UsageSettings,
+    #[serde(default)]
     pub quick_terminal: QuickTerminal,
     /// Settings for each agent, by its name: claude, codex, pi.
     #[serde(default)]
@@ -191,6 +196,16 @@ pub struct AgentSettings {
     /// Arguments added each time trex starts the agent, before its own.
     #[serde(default)]
     pub args: Vec<String>,
+}
+
+/// What the usage panel may do to learn the limits.
+#[derive(Debug, Default, Deserialize)]
+pub struct UsageSettings {
+    /// True: ask Anthropic for Claude's limits, with Claude Code's own
+    /// sign-in, as its `/usage` does. That adds the limit of one model and
+    /// the usage credits. False: only what Claude Code gives a status line.
+    #[serde(default)]
+    pub ask_claude: bool,
 }
 
 /// The home session: where you are when no thread has you.

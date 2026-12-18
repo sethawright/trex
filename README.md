@@ -321,8 +321,8 @@ shorter; then one box holds both agents; then the words are shorter, with
 `limit in` is there when the use so far in the window, if it goes on at the
 same rate, hits the limit before the window is empty again.
 
-trex reads no credentials and asks no server. Each agent says what it knows
-on your machine, so a number is as new as that agent's last answer:
+Unasked, trex reads no credentials and asks no server. Each agent says what
+it knows on your machine, so a number is as new as that agent's last answer:
 
 - **Codex** writes its limits in the files of its sessions. Nothing to set.
 - **Claude Code** gives its limits to a status line command. Make
@@ -333,11 +333,25 @@ on your machine, so a number is as new as that agent's last answer:
   "statusLine": { "type": "command", "command": "trex statusline", "refreshInterval": 60 }
   ```
 
+Claude Code gives a status line the five hours and the week alone. For the
+rest, let trex ask Anthropic, as Claude Code's own `/usage` does:
+
+```toml
+[usage]
+ask_claude = true
+```
+
+trex then reads Claude Code's sign-in token, from the macOS Keychain or
+`~/.claude/.credentials.json`, and asks every 5 minutes. That adds the limit
+of one model, such as `fable`, and `credits`: the usage credits that pay for
+work past the plan, with the money used and the month's limit. trex does not
+renew the token; Claude Code does when it is used.
+
 `read 3h ago` on a line says that the agent was not used for that long.
 
 Claude's five hours and week are always there: `not open` says that Claude
 Code gave no such window, as it gives one only while it is open. A limit of
-one model, such as `seven_day_fable`, has a line when Claude Code gives it.
+one model has a line when Claude Code gives it, or with `ask_claude`.
 What stops the work or costs more is in red on a line of its own, such as
 Codex's `spend limit reached`.
 

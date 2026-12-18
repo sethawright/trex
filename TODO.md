@@ -135,7 +135,9 @@ decided, what is built, and what is left.
 - [x] Usage: the `usage` panel shows each window of Claude's and Codex's
       plan limits, how full it is, when it resets, and when the limit is
       hit at the rate so far. Claude Code gives its limits to `trex
-      statusline`; Codex's are read from its session files. No credentials.
+      statusline`; Codex's are read from its session files. No credentials,
+      unless `[usage] ask_claude` asks Anthropic for a model's limit and
+      the usage credits.
 - [x] `trex list` and the thread picker show the issue and the pull request
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
       `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles

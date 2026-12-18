@@ -512,7 +512,7 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
         let full = (used / 100.0 * style.cells as f64).round() as usize;
         let mut left: Vec<Span> = name(i == 0).into_iter().collect();
         left.extend([
-            Span::raw(format!("{:<6}", window.name())),
+            Span::raw(format!("{:<8}", window.name())),
             Span::styled("█".repeat(full), Style::new().fg(color)),
             Span::styled("░".repeat(style.cells - full), dim()),
             Span::styled(format!(" {used:>3.0}%"), bold().fg(color)),
@@ -528,6 +528,8 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
         }
         let left_secs = window.resets_at - now.timestamp();
         let resets = match (over, style.short) {
+            // The money, for credits.
+            _ if window.detail.is_some() => window.detail.clone().unwrap_or_default(),
             // The agent gave no such window: none is open.
             (true, false) if window.resets_at == 0 => "not open".to_string(),
             (true, true) if window.resets_at == 0 => "–".to_string(),
@@ -1369,87 +1371,98 @@ mod tests {
     fn the_usage_panel_shows_each_window() {
         use crate::usage::Window;
         let now = at("2026-12-18T12:00:00Z");
-        let window = |minutes, used, left: i64| Window { label: None, minutes, used, resets_at: now.timestamp() + left * 60 };
+        let window = |minutes, used, left: i64| Window { label: None, detail: None, minutes, used, resets_at: now.timestamp() + left * 60 };
         let mut app = App::new("mini", &[Panel::Usage], &[]);
         app.usage_read = Some(std::time::Instant::now());
         app.usage = vec![
             // Half of five hours in one hour: the limit is an hour away.
-            ("claude", Some(Usage { windows: vec![window(300, 50.0, 240), window(10080, 41.0, 4000)], as_of: now, notes: Vec::new() })),
+            (
+                "claude",
+                Some(Usage {
+                    windows: vec![
+                        window(300, 50.0, 240),
+                        window(10080, 41.0, 4000),
+                        Window { label: Some("fable".into()), ..window(10080, 88.0, 4000) },
+                        Window { label: Some("credits".into()), detail: Some("$7.65 of $20.00".into()), ..window(0, 38.0, 0) },
+                    ],
+                    as_of: now,
+                    notes: Vec::new(),
+                }),
+            ),
             ("codex", Some(Usage { windows: vec![window(10080, 16.0, -5)], as_of: at("2026-12-18T09:00:00Z"), notes: vec!["spend limit reached".into()] })),
         ];
         // A box for each agent, side by side.
         assert_eq!(
-            screen(&mut app, 150, 5),
+            screen(&mut app, 150, 6),
             [
                 "╭ claude usage ───────────────────────────────────────────────────────────╮╭ codex usage ────────────────────────────────────────────────────── mini ╮",
-                "│ 5h    ████████░░░░░░░░  50%             limit in 1h 0m  resets in 4h 0m ││ week  ░░░░░░░░░░░░░░░░   0%                   was reset  read 3h 0m ago │",
-                "│ week  ███████░░░░░░░░░  41%                            resets in 2d 18h ││ spend limit reached                                                     │",
-                "│                                                                         ││                                                                         │",
+                "│ 5h      ████████░░░░░░░░  50%           limit in 1h 0m  resets in 4h 0m ││ week    ░░░░░░░░░░░░░░░░   0%                 was reset  read 3h 0m ago │",
+                "│ week    ███████░░░░░░░░░  41%                          resets in 2d 18h ││ spend limit reached                                                     │",
+                "│ fable   ██████████████░░  88%        limit in 13h 49m  resets in 2d 18h ││                                                                         │",
+                "│ credits ██████░░░░░░░░░░  38%                           $7.65 of $20.00 ││                                                                         │",
                 "╰─────────────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────╯",
             ]
             .map(|l: &str| l.to_string())
         );
         // Less room: one box for both, each line with its agent's name.
         assert_eq!(
-            screen(&mut app, 110, 5),
+            screen(&mut app, 100, 8),
             [
-                "╭ usage ─────────────────────────────────────────────────────────────────────────────────────────────── mini ╮",
-                "│ claude 5h    ████████░░░░░░░░  50%                                         limit in 1h 0m  resets in 4h 0m │",
-                "│        week  ███████░░░░░░░░░  41%                                                        resets in 2d 18h │",
-                "│ codex  week  ░░░░░░░░░░░░░░░░   0%                                               was reset  read 3h 0m ago │",
-                "╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
-            ]
-            .map(|l: &str| l.to_string())
-        );
-        // The same, with what stops the work on a line of its own.
-        assert_eq!(
-            screen(&mut app, 80, 6),
-            [
-                "╭ usage ───────────────────────────────────────────────────────────────── mini ╮",
-                "│ claude 5h    ████████░░░░░░░░  50%           limit in 1h 0m  resets in 4h 0m │",
-                "│        week  ███████░░░░░░░░░  41%                          resets in 2d 18h │",
-                "│ codex  week  ░░░░░░░░░░░░░░░░   0%                 was reset  read 3h 0m ago │",
-                "│        spend limit reached                                                   │",
-                "╰──────────────────────────────────────────────────────────────────────────────╯",
+                "╭ usage ───────────────────────────────────────────────────────────────────────────────────── mini ╮",
+                "│ claude 5h      ████████░░░░░░░░  50%                             limit in 1h 0m  resets in 4h 0m │",
+                "│        week    ███████░░░░░░░░░  41%                                            resets in 2d 18h │",
+                "│        fable   ██████████████░░  88%                          limit in 13h 49m  resets in 2d 18h │",
+                "│        credits ██████░░░░░░░░░░  38%                                             $7.65 of $20.00 │",
+                "│ codex  week    ░░░░░░░░░░░░░░░░   0%                                   was reset  read 3h 0m ago │",
+                "│        spend limit reached                                                                       │",
+                "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯",
             ]
             .map(|l: &str| l.to_string())
         );
         // Then shorter words.
         assert_eq!(
-            screen(&mut app, 60, 6),
+            screen(&mut app, 60, 8),
             [
                 "╭ usage ───────────────────────────────────────────── mini ╮",
-                "│ claude 5h    ████░░░░  50%              ! 1h 0m  ↻ 4h 0m │",
-                "│        week  ███░░░░░  41%                      ↻ 2d 18h │",
-                "│ codex  week  ░░░░░░░░   0%                        ↻ done │",
+                "│ claude 5h      ████░░░░  50%            ! 1h 0m  ↻ 4h 0m │",
+                "│        week    ███░░░░░  41%                    ↻ 2d 18h │",
+                "│        fable   ███████░  88%         ! 13h 49m  ↻ 2d 18h │",
+                "│        credits ███░░░░░  38%             $7.65 of $20.00 │",
+                "│ codex  week    ░░░░░░░░   0%                      ↻ done │",
                 "│        spend limit reached                               │",
                 "╰──────────────────────────────────────────────────────────╯",
             ]
             .map(|l: &str| l.to_string())
         );
-        // And shorter bars again.
+        // And shorter bars.
         assert_eq!(
-            screen(&mut app, 44, 6),
+            screen(&mut app, 44, 8),
             [
                 "╭ usage ───────────────────────────── mini ╮",
-                "│ claude 5h    ██░░  50%  ! 1h 0m  ↻ 4h 0m │",
-                "│        week  ██░░  41%          ↻ 2d 18h │",
-                "│ codex  week  ░░░░   0%            ↻ done │",
-                "│        spend limit reached               │",
+                "│ claude 5h      ██░░  50%                 │",
+                "│                         ! 1h 0m  ↻ 4h 0m │",
+                "│        week    ██░░  41%                 │",
+                "│                                 ↻ 2d 18h │",
+                "│        fable   ████  88%                 │",
+                "│                      ! 13h 49m  ↻ 2d 18h │",
                 "╰──────────────────────────────────────────╯",
             ]
             .map(|l: &str| l.to_string())
         );
         // And last, the times under each bar.
         assert_eq!(
-            screen(&mut app, 30, 10),
+            screen(&mut app, 30, 14),
             [
                 "╭ usage ─────────────── mini ╮",
-                "│ claude 5h    ██░░  50%     │",
+                "│ claude 5h      ██░░  50%   │",
                 "│           ! 1h 0m  ↻ 4h 0m │",
-                "│        week  ██░░  41%     │",
+                "│        week    ██░░  41%   │",
                 "│                   ↻ 2d 18h │",
-                "│ codex  week  ░░░░   0%     │",
+                "│        fable   ████  88%   │",
+                "│        ! 13h 49m  ↻ 2d 18h │",
+                "│        credits ██░░  38%   │",
+                "│            $7.65 of $20.00 │",
+                "│ codex  week    ░░░░   0%   │",
                 "│                     ↻ done │",
                 "│        spend limit reached │",
                 "│                            │",
@@ -1458,7 +1471,7 @@ mod tests {
             .map(|l: &str| l.to_string())
         );
         app.usage.push(("pi", None));
-        assert!(screen(&mut app, 90, 7).join("\n").contains("│ pi     no limits read yet"));
+        assert!(screen(&mut app, 100, 9).join("\n").contains("│ pi     no limits read yet"));
         // j and k leave it for the panel beside it.
         let mut app = App::new("mini", &[Panel::Routines, Panel::Usage], &[]);
         app.usage_read = Some(std::time::Instant::now());
