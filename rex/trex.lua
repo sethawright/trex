@@ -423,8 +423,8 @@ end
 -- Shows a session in the app that ran the action. A queued session.select
 -- finds only sessions on the app's own machine. For a session on another
 -- machine, that machine must send the request.
-T.select = function(ctx, host, label, session_id)
-  local args = { session_id = session_id }
+T.select = function(ctx, host, label, session_id, window_id)
+  local args = { session_id = session_id, window_id = window_id }
   if host.server == nil then
     rex.client.queue("session.select", args)
     return
@@ -446,7 +446,9 @@ local function show(ctx, host, line)
   if f[3] == nil or f[3] == "" then
     error("trex did not name the session of " .. tostring(f[1]), 0)
   end
-  T.select(ctx, host, f[1], f[3])
+  -- A fourth field is the window to show: the home session's own.
+  local window = f[4] ~= nil and f[4] ~= "" and f[4] or nil
+  T.select(ctx, host, f[1], f[3], window)
 end
 
 -- Starts a thread. With `ask_all`, every setting is asked for; without, the

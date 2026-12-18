@@ -96,6 +96,16 @@ pub fn split(session_id: &str, block: &str, side: &str, cwd: &Path, label: &str,
     reply["block_ids"][0].as_str().map(str::to_string).with_context(|| format!("rex split named no terminal: {}", out.trim()))
 }
 
+/// The window of a session that is labeled `label`, or else its first.
+pub fn window(session_id: &str, label: &str) -> Result<Option<String>> {
+    let out = rex(&["session", "inspect", session_id, "--json"])?;
+    let reply: Value = serde_json::from_str(&out).context("rex session inspect did not print JSON")?;
+    let windows = reply.get("windows").and_then(Value::as_array).cloned().unwrap_or_default();
+    let id = |w: &Value| w.get("window_id").and_then(Value::as_str).map(str::to_string);
+    let named = windows.iter().find(|w| w.get("label").and_then(Value::as_str) == Some(label));
+    Ok(named.or(windows.first()).and_then(id))
+}
+
 /// The terminals of a session: the ID and the label of each.
 pub fn blocks(session_id: &str) -> Result<Vec<(String, String)>> {
     let out = rex(&["block", "ls", "-s", session_id, "--json"])?;

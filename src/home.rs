@@ -61,10 +61,13 @@ pub fn ensure() -> Result<String> {
     Ok(session.session_id)
 }
 
-/// `trex home`: the line a script finds the session by, as `new` prints it.
+/// `trex home`: the line a script finds the session by, as `new` prints
+/// it, and then the session's home window. You can be in the session
+/// already, in another of its windows.
 pub fn open() -> Result<()> {
     let session = ensure()?;
-    println!("{LABEL}\t{}\t{session}", Config::load()?.home_dir()?.display());
+    let window = rex::window(&session, LABEL)?.unwrap_or_default();
+    println!("{LABEL}\t{}\t{session}\t{window}", Config::load()?.home_dir()?.display());
     Ok(())
 }
 
