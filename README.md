@@ -303,13 +303,15 @@ gets its tabs when it becomes yours.
 ### The usage panel
 
 `trex tui usage`, or `"usage"` in the `panels` of `[home]`, shows how full
-each agent's plan limits are: a line for each window, such as five hours or
-a week, with how much is used and when the window is empty again.
+each agent's plan limits are. Each agent has a box, with a line for each
+window, such as five hours or a week: how much is used and when the window
+is empty again.
 
 ```text
-claude 5h   ████████░░░░░░░░  50%    limit in 1h 0m  resets in 4h 0m
-       week ███████░░░░░░░░░  41%                   resets in 2d 18h
-codex  week ███░░░░░░░░░░░░░  16%                    resets in 3d 2h
+╭ claude usage ────────────────────────────────────────╮╭ codex usage ──────────────────────────────╮
+│ 5h   ████████░░░░░░░░  50%  limit in 1h  resets in 4h ││ week ███░░░░░░░░░░░░░  16%  resets in 3d 2h │
+│ week ███████░░░░░░░░░  41%          resets in 2d 18h ││                                            │
+╰──────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
 ```
 
 `limit in` is there when the use so far in the window, if it goes on at the
