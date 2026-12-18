@@ -462,7 +462,10 @@ and description. An issue ID in a thread's name or prompt links the thread to
 the issue and changes nothing else.
 
 The watcher looks up each open thread's pull request by its branch with `gh`.
-When the pull request is merged or closed, the thread is settled.
+When the pull request is merged or closed, the thread is settled. The watcher
+also looks up each open thread's Linear issue. When the issue is done
+(completed, canceled, or a duplicate), the thread is settled. A thread that
+you reopen after that stays open.
 
 ## License
 

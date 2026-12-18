@@ -69,8 +69,9 @@ enum Cmd {
         #[arg(long)]
         porcelain: bool,
     },
-    /// Look up each open thread's pull request, and settle a thread whose
-    /// pull request was merged or closed
+    /// Look up each open thread's pull request and Linear issue, and settle
+    /// a thread whose pull request was merged or closed, or whose issue is
+    /// done
     Sync,
     /// Delete a settled thread: its worktree, its branch, and its record.
     /// Refuses when that would lose work
@@ -823,37 +824,77 @@ fn issues(porcelain: bool) -> Result<()> {
     Ok(())
 }
 
-/// Looks up the pull request of each open thread's branch. A thread whose
-/// pull request is found merged or closed is settled, once: a thread that
-/// is reopened after that stays open.
+/// Looks up the pull request of each open thread's branch, and the Linear
+/// issue of each open thread that has one. A thread whose pull request is
+/// found merged or closed, or whose issue is found done, is settled, once:
+/// a thread that is reopened after that stays open.
 pub fn sync() -> Result<()> {
+    // The Linear key, looked up at the first thread that has an issue.
+    // None inside: there is no key, and that was said.
+    let mut key: Option<Option<String>> = None;
     for listed in store::all()? {
-        let (Some(repo), Some(branch)) = (&listed.repo, &listed.branch) else {
-            continue;
-        };
         if listed.state == State::Settled {
             continue;
         }
-        let Some(pr) = git::pull_request(repo, branch) else {
-            continue;
+        let pr = match (&listed.repo, &listed.branch) {
+            (Some(repo), Some(branch)) => git::pull_request(repo, branch),
+            _ => None,
         };
-        // Read again: the lookup is slow, and the watcher may have saved
-        // the thread since.
-        let mut thread = store::find(Some(&listed.id()))?;
-        if thread.pr.as_ref() == Some(&pr) || thread.state == State::Settled {
+        // A routine's own thread is not about one issue.
+        let issue = listed.issue.as_ref().filter(|_| listed.routine.is_none()).and_then(|link| {
+            let key = key.get_or_insert_with(linear_key).as_deref()?;
+            match linear::issue(key, &link.id) {
+                Ok(issue) => Some(issue),
+                Err(err) => {
+                    eprintln!("trex: {}: {err:#}", listed.id());
+                    None
+                }
+            }
+        });
+        if pr.is_none() && issue.is_none() {
             continue;
         }
-        let was_done = thread.pr.as_ref().is_some_and(|old| old.is_done());
-        println!("{}\tpr\t#{} {}", thread.id(), pr.number, pr.state.to_lowercase());
-        let finished = pr.is_done() && !was_done;
-        thread.pr = Some(pr);
+        // Read again: the lookups are slow, and the watcher may have saved
+        // the thread since.
+        let mut thread = store::find(Some(&listed.id()))?;
+        if thread.state == State::Settled {
+            continue;
+        }
+        let (mut changed, mut finished) = (false, false);
+        if let Some(pr) = pr.filter(|pr| thread.pr.as_ref() != Some(pr)) {
+            let was_done = thread.pr.as_ref().is_some_and(|old| old.is_done());
+            println!("{}\tpr\t#{} {}", thread.id(), pr.number, pr.state.to_lowercase());
+            finished |= pr.is_done() && !was_done;
+            thread.pr = Some(pr);
+            changed = true;
+        }
+        let id = thread.id();
+        if let (Some(issue), Some(link)) = (issue, thread.issue.as_mut()) {
+            if link.done != issue.is_done() {
+                println!("{id}\tissue\t{} {}", link.id, issue.state().to_lowercase());
+                link.done = issue.is_done();
+                finished |= link.done;
+                changed = true;
+            }
+        }
         if finished {
             settle(thread)?;
-        } else {
+        } else if changed {
             store::save(&mut thread)?;
         }
     }
     Ok(())
+}
+
+/// The Linear key for a sync, or None, with the reason said once.
+fn linear_key() -> Option<String> {
+    match Config::load().and_then(|config| linear::key(&config.linear.key_command)) {
+        Ok(key) => Some(key),
+        Err(err) => {
+            eprintln!("trex: Linear issues were not looked up: {err:#}");
+            None
+        }
+    }
 }
 
 fn projects() -> Result<()> {

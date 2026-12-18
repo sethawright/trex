@@ -35,8 +35,8 @@ decided, what is built, and what is left.
   while the laptop sleeps, so an always-on machine is the usual place.
 - **States.** Working when the agent reports `working`. Attn when it reports
   `blocked`, `done`, `idle`, or `error`. Settled when the user settles, when an
-  untouched routine run reports `done`, or when the thread's PR is merged or
-  closed. A message to a settled thread reopens it.
+  untouched routine run reports `done`, when the thread's PR is merged or
+  closed, or when its Linear issue is done or canceled. A message to a settled thread reopens it.
 - **Status source.** Rex's Program Status Protocol (OSC 7501), read from the
   event stream. No per-agent hooks. Only the `agent` tab drives a thread's
   state.
@@ -122,6 +122,9 @@ decided, what is built, and what is left.
       branch with `gh`, and settles a thread once when its pull request is
       merged or closed. The watcher runs it every 10 minutes. Tested with a
       stand-in `gh`.
+- [x] Issues: `trex sync` also looks up each open thread's Linear issue, and
+      settles the thread once when the issue is completed, canceled, or a
+      duplicate. A routine's thread is left alone.
 - [x] `trex list` and the thread picker show the issue and the pull request
 - [x] List by state: `trex list attn|working|settled`, and `ctrl+f` then
       `a`, `w`, `s` for a picker of each; `ctrl+f` `d` settles

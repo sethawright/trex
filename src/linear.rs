@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 const API: &str = "https://api.linear.app/graphql";
 
-const FIELDS: &str = "identifier title url branchName description state { name }";
+const FIELDS: &str = "identifier title url branchName description state { name type }";
 
 /// An issue, as Linear returns it.
 #[derive(Debug, Clone, Deserialize)]
@@ -32,6 +32,10 @@ pub struct Issue {
 #[derive(Debug, Clone, Deserialize)]
 struct StateName {
     name: String,
+    /// Linear's own kind of the state, such as `started` or `completed`.
+    /// Teams name their states; the kinds are the same for all.
+    #[serde(default, rename = "type")]
+    kind: String,
 }
 
 impl Issue {
@@ -39,9 +43,19 @@ impl Issue {
         &self.state.name
     }
 
+    /// Completed, canceled, or a duplicate: the work on the issue is over.
+    pub fn is_done(&self) -> bool {
+        matches!(self.state.kind.as_str(), "completed" | "canceled" | "duplicate")
+    }
+
     /// What is kept on the thread.
     pub fn link(&self) -> IssueLink {
-        IssueLink { id: self.identifier.clone(), title: self.title.clone(), url: self.url.clone() }
+        IssueLink {
+            id: self.identifier.clone(),
+            title: self.title.clone(),
+            url: self.url.clone(),
+            done: self.is_done(),
+        }
     }
 
     /// The agent's first message for a thread that starts from this issue.
@@ -61,6 +75,9 @@ pub struct IssueLink {
     pub id: String,
     pub title: String,
     pub url: String,
+    /// The issue was done when it was last looked up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 /// The API key: `LINEAR_API_KEY`, or what `key_command` prints.
@@ -209,5 +226,24 @@ mod tests {
             "Work on Linear issue ENG-1: Tidy\nhttps://linear.app/x/issue/ENG-1\n\nThe issue's description:\n\nDo it."
         );
         assert_eq!(issue.state(), "Todo");
+        assert!(!issue.is_done());
+    }
+
+    #[test]
+    fn knows_a_done_issue_by_the_kind_of_its_state() {
+        let issue = |kind: &str| -> Issue {
+            serde_json::from_value(json!({
+                "identifier": "ENG-1", "title": "Tidy", "url": "u", "branchName": "b",
+                "description": null, "state": { "name": "Shipped", "type": kind }
+            }))
+            .unwrap()
+        };
+        assert!(issue("completed").is_done());
+        assert!(issue("canceled").is_done());
+        assert!(!issue("started").is_done());
+        assert!(issue("completed").link().done);
+        // A record from before `done` was kept reads as not done.
+        let link: IssueLink = serde_json::from_value(json!({ "id": "ENG-1", "title": "Tidy", "url": "u" })).unwrap();
+        assert!(!link.done);
     }
 }

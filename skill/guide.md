@@ -81,7 +81,7 @@ trex settle PROJECT/NAME     # close the session; keep everything else
 trex reopen PROJECT/NAME     # open a session again and resume the agent
 trex delete PROJECT/NAME     # remove the worktree, branch, and record
 trex clean                   # delete settled threads whose PR is done
-trex sync                    # look up pull requests now
+trex sync                    # look up pull requests and issues now
 ```
 
 - `trex settle` with no name settles the thread of the current directory.
@@ -92,7 +92,8 @@ trex sync                    # look up pull requests now
   lost: changed files, or commits that are on no remote and no other
   branch. Do not pass `--force` unless the user says to lose that work.
   `--dry-run` says what would go.
-- A thread whose pull request is merged or closed settles by itself.
+- A thread whose pull request is merged or closed settles by itself. So
+  does a thread whose Linear issue is done or canceled.
 - To rename a thread, rename its session: `rex session rename SESSION
   "new name"`. The thread's ID follows. The branch and folder do not.
 
