@@ -6,6 +6,7 @@
 //! project_dirs = ["~/work", "~/code"]   # where `--project NAME` looks
 //! scratch_dir = "~/scratch"              # where threads with no project work
 //! models = ["claude/claude-opus-5-5", "codex"]   # the menu a picker offers
+//! routine_dirs = ["~/work/team-tools/routines"]  # more folders of routines
 //!
 //! [defaults]
 //! workspace = "worktree"            # or "checkout": the main checkout
@@ -17,6 +18,9 @@
 //!
 //! [agents.claude]                # also [agents.codex] and [agents.pi]
 //! args = ["--permission-mode", "auto", "--chrome"]   # added to each start
+//!
+//! [routines.triage]             # your own values for one routine's keys
+//! host = "studio"
 //!
 //! [linear]
 //! # A command that prints a Linear API key. The key is not kept here.
@@ -62,6 +66,14 @@ pub struct Config {
     #[serde(default)]
     project_dirs: Vec<String>,
     scratch_dir: Option<String>,
+    /// More folders that hold routine files, after `routines` beside this
+    /// file: a checkout that a team shares, for one.
+    #[serde(default)]
+    routine_dirs: Vec<String>,
+    /// Your own values for the keys of one routine, by its name. Each takes
+    /// the place of the same key in the routine's file.
+    #[serde(default)]
+    routines: HashMap<String, toml::Table>,
     /// The models a picker offers. `--model` takes any model, listed or not.
     #[serde(default)]
     pub models: Vec<String>,
@@ -200,6 +212,16 @@ impl Config {
     }
 
     /// Where threads with no project work, each in its own folder.
+    /// The folders of `routine_dirs`, in their order.
+    pub fn routine_dirs(&self) -> Result<Vec<PathBuf>> {
+        self.routine_dirs.iter().map(|dir| expand(dir)).collect()
+    }
+
+    /// What `[routines.NAME]` sets for the routine called `name`.
+    pub fn routine_keys(&self, name: &str) -> Option<&toml::Table> {
+        self.routines.get(name)
+    }
+
     pub fn scratch_dir(&self) -> Result<PathBuf> {
         match &self.scratch_dir {
             Some(dir) => expand(dir),

@@ -169,6 +169,20 @@ it, and a run that asks a question stops and waits. So:
   found, what it did, and what needs the user.
 - Say what to do when there is nothing to do: one line that says so.
 
+### Routines in a shared folder
+
+`routine_dirs` in the config file names more folders of routine files, such
+as one in a repo that a team shares. The last column of `trex routine list`
+shows where each file is.
+
+- A file there is for everyone who uses the folder. Do not write a machine,
+  a person, or a model of the user in it. Put the user's own values in
+  `[routines.NAME]` of their config file: each key there takes the place
+  of the same key in the file. Give `host` there always.
+- Change a shared file through its repo, as any other file of that repo.
+- `trex routine delete` refuses such a routine. To stop it on this machine,
+  run `trex routine disable NAME`.
+
 ### Change, check, or remove a routine
 
 - To change one, edit its file, then run `trex routine list` and check
@@ -211,6 +225,10 @@ The config file is `~/.config/trex/config.toml`. Every part is optional:
 ```toml
 project_dirs = ["~/work", "~/code"]   # where `-p NAME` looks for a repo
 scratch_dir = "~/scratch"             # where threads with no project work
+routine_dirs = ["~/work/team-tools/routines"]   # more folders of routines
+
+[routines.NAME]            # the user's own values for one routine's keys
+host = "MACHINE"
 models = ["claude/MODEL", "codex"]    # the menu that a picker offers
 
 [defaults]

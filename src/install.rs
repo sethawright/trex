@@ -258,7 +258,9 @@ fn routines_changed() -> bool {
         let (Ok(file), Ok(job)) = (routine::file(name), job_file(&format!("{ROUTINE}{name}"))) else {
             continue;
         };
-        if has_job && changed(&file) > changed(&job) {
+        // The config file can change a routine too: [routines.NAME].
+        let config = crate::config::path().ok().and_then(|path| changed(&path));
+        if has_job && changed(&file).max(config) > changed(&job) {
             return true;
         }
     }

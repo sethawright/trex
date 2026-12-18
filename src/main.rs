@@ -437,6 +437,9 @@ fn routine_delete(name: &str) -> Result<()> {
     if !file.exists() {
         bail!("there is no routine called {name:?}");
     }
+    if !routine::is_own(name)? {
+        bail!("{} is in a folder of routine_dirs, which others may share; to stop it here: trex routine disable {name}", file.display());
+    }
     install::remove_routine(name)?;
     std::fs::remove_file(&file).with_context(|| format!("cannot remove {}", file.display()))?;
     routine::set_paused(name, false)?;

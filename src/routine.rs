@@ -13,6 +13,10 @@
 //! fresh = true                    # with continue: a new conversation each run
 //! ```
 //!
+//! `routine_dirs` in the config file names more folders of such files, such
+//! as a checkout that a team shares. `[routines.NAME]` there gives your own
+//! values for a routine's keys, so a shared file needs no `host` of yours.
+//!
 //! `trex routine new NAME` makes the file from a template and opens it
 //! in your editor. Each routine that runs on the machine has a launchd
 //! job, which runs `trex routine run NAME --scheduled` when it is due. A
@@ -169,8 +173,26 @@ pub fn dir() -> Result<PathBuf> {
     Ok(config.parent().context("the config file has no folder")?.join("routines"))
 }
 
+/// Every folder that holds routine files: your own first, then those of
+/// `routine_dirs`. A name that is in two of them is the first one's.
+pub fn dirs() -> Result<Vec<PathBuf>> {
+    let mut dirs = vec![dir()?];
+    dirs.extend(config::Config::load()?.routine_dirs()?);
+    Ok(dirs)
+}
+
+/// The routine's file: the first one of that name in `dirs`. A routine
+/// that is not there yet has its file in your own folder.
 pub fn file(name: &str) -> Result<PathBuf> {
-    Ok(dir()?.join(format!("{name}.toml")))
+    let file = format!("{name}.toml");
+    let found = dirs()?.into_iter().map(|dir| dir.join(&file)).find(|path| path.is_file());
+    Ok(found.unwrap_or(dir()?.join(file)))
+}
+
+/// True when the routine's file is in your own folder, not in one of
+/// `routine_dirs`.
+pub fn is_own(name: &str) -> Result<bool> {
+    Ok(file(name)?.parent() == Some(dir()?.as_path()))
 }
 
 /// Reads one routine's file.
@@ -181,7 +203,15 @@ pub fn read(name: &str) -> Result<Routine> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => bail!("there is no routine called {name:?}"),
         Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
     };
-    let mut routine: Routine = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+    let mut keys: toml::Table = toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+    // Your own values from the config file go over the file's.
+    let config = config::Config::load()?;
+    let own = config.routine_keys(name);
+    keys.extend(own.cloned().unwrap_or_default());
+    let mut routine: Routine = toml::Value::Table(keys).try_into().with_context(|| match own {
+        Some(_) => format!("in {}, with [routines.{name}] of the config file", path.display()),
+        None => format!("in {}", path.display()),
+    })?;
     routine.prompt = routine.prompt.trim().to_string();
     Ok(routine)
 }
@@ -189,12 +219,16 @@ pub fn read(name: &str) -> Result<Routine> {
 /// Every routine file by name, each read or the reason it cannot be.
 pub fn all() -> Result<BTreeMap<String, Result<Routine>>> {
     let mut found = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir()?) else {
-        return Ok(found);
-    };
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if let (Some(name), Some("toml")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) {
-            found.insert(name.to_string(), read(name));
+    for dir in dirs()? {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if let (Some(name), Some("toml")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) {
+                if check_name(name).is_ok() && !found.contains_key(name) {
+                    found.insert(name.to_string(), read(name));
+                }
+            }
         }
     }
     Ok(found)

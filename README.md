@@ -214,6 +214,7 @@ what trex does unasked.
 ```toml
 project_dirs = ["~/work", "~/code"]   # where --project NAME looks
 scratch_dir = "~/scratch"             # where threads with no project work
+routine_dirs = ["~/work/team-tools/routines"]   # more folders of routines
 
 # The menu a picker offers. trex adds the models that Codex and Pi list.
 models = ["claude/claude-opus-5-5", "claude/claude-sonnet-5-5"]
@@ -340,6 +341,29 @@ settled list shows what the agent said last, and opening the thread shows
 the rest. When the agent asks a question or stops in an error, or you write
 to it during the run, the thread goes to Attn and stays open, and it is
 yours from then on.
+
+#### Routines that a team shares
+
+`routine_dirs` in the config file names more folders of routine files, such
+as a folder in a repo that your team shares. trex reads them after your own
+`routines` folder, and a name that is in two folders is the first one's.
+
+```toml
+routine_dirs = ["~/work/team-tools/routines"]
+
+[routines.triage]      # your own values for the keys of the routine triage
+host = "studio"
+schedule = "every 10m"
+```
+
+A shared file must not name your machine or your model. `[routines.NAME]`
+in your config file gives your own values for that routine's keys: each
+takes the place of the same key in the file. Give `host` there, or every
+machine of yours that has the folder runs the routine.
+
+A file changes when you pull the repo, and its schedule follows at the next
+trex command. `trex routine delete` refuses a routine in a shared folder: use
+`trex routine disable` to stop it on your machine.
 
 ### Linear and pull requests
 
