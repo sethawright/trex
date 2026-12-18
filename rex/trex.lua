@@ -667,77 +667,43 @@ function T.routines(ctx)
   end
 end
 
--- Goes to the home session of the machine with the focused session. trex
+-- Goes to the home session: the one on the machine for new threads, as
+-- default_host gives it, whichever machine the focused session is on. trex
 -- makes the session when there is none.
 function T.home(ctx)
-  local host = hosts(ctx)[1]
+  local host = default_host(ctx)
   local lines = trex(ctx, host, { "home" })
   show(ctx, host, lines[#lines])
 end
 
--- Settles the thread of the focused session, and goes to the home session.
--- The home session is made first: trex on another machine runs in a session
--- that stays open, and the thread's session can be the only one there.
-function T.settle(ctx)
-  local host = hosts(ctx)[1]
+-- Makes the home session of `host`, and returns what shows it.
+local function home_of(ctx, host)
   local ok, lines = pcall(trex, ctx, host, { "home" })
-  trex(ctx, host, { "settle", "--session", ctx.session_id }, nil, ctx.session_id)
-  -- The thread is settled by now, so a jump that fails is not an error.
-  if ok then
-    pcall(show, ctx, host, lines[#lines])
+  return ok and lines[#lines] or nil
+end
+
+-- Where to go after the focused thread is closed: the home session.
+-- A thread on another machine needs a session there that stays open, for
+-- trex to run in, and the thread's session can be the only one. So that
+-- machine's home session is made first.
+local function leave_for_home(ctx, host)
+  local dest = default_host(ctx)
+  local there = host.server ~= nil and home_of(ctx, host) or nil
+  return function()
+    local line = dest.key == host.key and there or home_of(ctx, dest)
+    if line then
+      -- The thread is closed by now, so a jump that fails is not an error.
+      pcall(show, ctx, dest, line)
+    end
   end
 end
 
--- Deletes a settled thread picked from every machine: its worktree, its
--- branch, and its record. trex refuses when work would be lost, and then
--- the question is asked again with what is at risk.
-function T.delete(ctx)
-  local list = hosts(ctx)
-  local items, map = {}, {}
-  for _, host in ipairs(list) do
-    local ok, lines = pcall(trex, ctx, host, { "list", "settled", "--porcelain" })
-    if ok then
-      map[host.key] = host
-      for _, line in ipairs(lines) do
-        local f = fields(line)
-        items[#items + 1] = {
-          id = host.key .. "\t" .. f[2],
-          title = f[4] ~= "" and f[4] or f[2],
-          subtitle = f[2],
-          detail = #list > 1 and host.name or nil,
-          icon = "document",
-        }
-      end
-    end
-  end
-  local picked = rex.ui.pick{
-    title = "Delete thread",
-    placeholder = "Filter settled threads",
-    confirm = "Delete",
-    items = items,
-  }
-  if picked == nil then
-    return
-  end
-  local key, id = picked:match("^(.-)\t(.+)$")
-  local ok, err = pcall(trex, ctx, map[key], { "clean", id }, 30)
-  if ok then
-    return
-  end
-  local risk = tostring(err):match("^(.*); pass %-%-force")
-  if risk == nil then
-    error(err, 0)
-  end
-  local answer = rex.ui.pick{
-    title = "Work would be lost",
-    items = {
-      { id = "keep", title = "Keep the thread", subtitle = risk },
-      { id = "force", title = "Delete it anyway", subtitle = "The work cannot be recovered" },
-    },
-  }
-  if answer == "force" then
-    trex(ctx, map[key], { "clean", id, "--force" }, 30)
-  end
+-- Settles the thread of the focused session, and goes to the home session.
+function T.settle(ctx)
+  local host = hosts(ctx)[1]
+  local go_home = leave_for_home(ctx, host)
+  trex(ctx, host, { "settle", "--session", ctx.session_id }, nil, ctx.session_id)
+  go_home()
 end
 
 -- Settles and deletes the thread of the focused session, and goes to the
@@ -745,7 +711,7 @@ end
 -- question is asked with what is at risk.
 function T.delete_current(ctx)
   local host = hosts(ctx)[1]
-  local home, lines = pcall(trex, ctx, host, { "home" })
+  local go_home = leave_for_home(ctx, host)
   local argv = { "clean", "--session", ctx.session_id }
   local ok, err = pcall(trex, ctx, host, argv, 30, ctx.session_id)
   if not ok then
@@ -766,9 +732,7 @@ function T.delete_current(ctx)
     argv[#argv + 1] = "--force"
     trex(ctx, host, argv, 30, ctx.session_id)
   end
-  if home then
-    pcall(show, ctx, host, lines[#lines])
-  end
+  go_home()
 end
 
 -- The suggested keys, each pressed after the prefix.
