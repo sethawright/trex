@@ -66,6 +66,8 @@ pub enum Schedule {
 
 #[derive(Debug, PartialEq)]
 pub struct Time {
+    /// Day of the month, 1 through 31. Missing dates are skipped.
+    pub day: Option<u32>,
     /// 1 is Monday, 7 is Sunday.
     pub weekday: Option<u32>,
     pub hour: Option<u32>,
@@ -75,11 +77,12 @@ pub struct Time {
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 /// Reads a schedule: `every 30m`, `every 2h`, `hourly`, `hourly :15`,
-/// `daily 09:00`, `weekdays 09:00`, or days such as `mon,thu 14:30`.
+/// `daily 09:00`, `weekdays 09:00`, `monthly 09:00`, `monthly 19 09:00`,
+/// or days such as `mon,thu 14:30`.
 pub fn parse_schedule(text: &str) -> Result<Schedule> {
     let lower = text.trim().to_lowercase();
     let words: Vec<&str> = lower.split_whitespace().collect();
-    let bad = || format!("{text:?} is not a schedule; examples: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\", \"mon,thu 14:30\"");
+    let bad = || format!("{text:?} is not a schedule; examples: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\", \"mon,thu 14:30\", \"monthly 09:00\", \"monthly 19 09:00\"");
     let clock = |word: &str| -> Option<(u32, u32)> {
         let (hour, minute) = word.split_once(':')?;
         let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
@@ -95,10 +98,19 @@ pub fn parse_schedule(text: &str) -> Result<Schedule> {
             };
             Ok(Schedule::Every(seconds))
         }
-        ["hourly"] => Ok(Schedule::At(vec![Time { weekday: None, hour: None, minute: 0 }])),
+        ["hourly"] => Ok(Schedule::At(vec![Time { day: None, weekday: None, hour: None, minute: 0 }])),
         ["hourly", minute] => {
             let minute = minute.strip_prefix(':').and_then(|m| m.parse().ok()).filter(|m| *m < 60).with_context(bad)?;
-            Ok(Schedule::At(vec![Time { weekday: None, hour: None, minute }]))
+            Ok(Schedule::At(vec![Time { day: None, weekday: None, hour: None, minute }]))
+        }
+        ["monthly", time] | ["monthly", _, time] => {
+            let day = if words.len() == 3 {
+                words[1].parse::<u32>().ok().filter(|d| (1..=31).contains(d)).with_context(bad)?
+            } else {
+                1
+            };
+            let (hour, minute) = clock(time).with_context(bad)?;
+            Ok(Schedule::At(vec![Time { day: Some(day), weekday: None, hour: Some(hour), minute }]))
         }
         [days, time] => {
             let (hour, minute) = clock(time).with_context(bad)?;
@@ -111,7 +123,7 @@ pub fn parse_schedule(text: &str) -> Result<Schedule> {
                     .collect::<Option<_>>()
                     .with_context(bad)?,
             };
-            Ok(Schedule::At(weekdays.into_iter().map(|weekday| Time { weekday, hour: Some(hour), minute }).collect()))
+            Ok(Schedule::At(weekdays.into_iter().map(|weekday| Time { day: None, weekday, hour: Some(hour), minute }).collect()))
         }
         _ => bail!(bad()),
     }
@@ -127,7 +139,7 @@ impl Schedule {
                 for time in times {
                     xml.push_str("    <dict>\n");
                     // launchd counts Sunday as 0.
-                    for (key, value) in [("Weekday", time.weekday.map(|d| d % 7)), ("Hour", time.hour), ("Minute", Some(time.minute))] {
+                    for (key, value) in [("Day", time.day), ("Weekday", time.weekday.map(|d| d % 7)), ("Hour", time.hour), ("Minute", Some(time.minute))] {
                         if let Some(value) = value {
                             xml.push_str(&format!("      <key>{key}</key>\n      <integer>{value}</integer>\n"));
                         }
@@ -249,11 +261,15 @@ pub fn template(name: &str) -> String {
 #   "daily 09:00"      each day at 09:00
 #   "weekdays 09:00"   Monday to Friday at 09:00
 #   "mon,thu 14:30"    on those days at 14:30
+#   "monthly 09:00"    on the first of each month at 09:00
+#   "monthly 19 09:00" on day 19 of each month at 09:00
+#
+# Monthly days are 1 through 31. Months without that day are skipped.
 #
 # Days are mon tue wed thu fri sat sun, with commas and no spaces.
 # Times are on the 24-hour clock, in this machine's time: 17:30, not 5:30pm.
 # One time for each routine. Not accepted: cron lines, "mon-fri", "9am",
-# two times such as "09:00,17:00", days of the month, plain words.
+# two times such as "09:00,17:00", plain words.
 # A run that was due while the machine slept starts when it wakes.
 schedule = "weekdays 09:00"
 
@@ -314,14 +330,36 @@ mod tests {
     fn schedules_are_read() {
         assert_eq!(parse_schedule("every 30m").unwrap(), Schedule::Every(1800));
         assert_eq!(parse_schedule("Every 2h").unwrap(), Schedule::Every(7200));
-        assert_eq!(parse_schedule("hourly :15").unwrap(), Schedule::At(vec![Time { weekday: None, hour: None, minute: 15 }]));
-        assert_eq!(parse_schedule("daily 09:05").unwrap(), Schedule::At(vec![Time { weekday: None, hour: Some(9), minute: 5 }]));
+        assert_eq!(parse_schedule("hourly :15").unwrap(), Schedule::At(vec![Time { day: None, weekday: None, hour: None, minute: 15 }]));
+        assert_eq!(parse_schedule("daily 09:05").unwrap(), Schedule::At(vec![Time { day: None, weekday: None, hour: Some(9), minute: 5 }]));
         let Schedule::At(times) = parse_schedule("weekdays 9:00").unwrap() else { panic!() };
         assert_eq!(times.len(), 5);
         let Schedule::At(times) = parse_schedule("mon,sun 14:30").unwrap() else { panic!() };
         assert_eq!(times.iter().map(|t| t.weekday).collect::<Vec<_>>(), [Some(1), Some(7)]);
         for bad in ["", "every 0m", "every 5", "daily", "daily 25:00", "someday 09:00", "hourly 15"] {
             assert!(parse_schedule(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn monthly_schedules() {
+        for (input, day, hour, minute) in [
+            ("monthly 09:00", 1, 9, 0),
+            (" Monthly 19 14:30 ", 19, 14, 30),
+            ("monthly 31 23:59", 31, 23, 59),
+        ] {
+            let schedule = parse_schedule(input).unwrap();
+            assert_eq!(schedule, Schedule::At(vec![Time { day: Some(day), weekday: None, hour: Some(hour), minute }]));
+            let xml = schedule.launchd();
+            assert!(xml.contains(&format!("<key>Day</key>\n      <integer>{day}</integer>")));
+            assert!(!xml.contains("<key>Weekday</key>"));
+            assert!(!xml.contains("<key>Month</key>"));
+        }
+        for bad in ["monthly", "monthly 0 09:00", "monthly 32 09:00", "monthly -1 09:00", "monthly first 09:00", "monthly 1 24:00", "monthly 09:60", "monthly 1 09:00 extra"] {
+            assert!(parse_schedule(bad).is_err(), "{bad}");
+        }
+        for input in ["hourly", "daily 09:00", "weekdays 09:00", "sun 08:00"] {
+            assert!(!parse_schedule(input).unwrap().launchd().contains("<key>Day</key>"));
         }
     }
 
