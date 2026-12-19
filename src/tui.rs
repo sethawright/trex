@@ -486,6 +486,8 @@ struct UsageStyle {
     short: bool,
     /// Each line starts with its agent's name: one box holds every agent.
     named: bool,
+    /// In narrow boxes keep the reset by the bar and wrap the warning first.
+    wrap_at: Option<usize>,
 }
 
 /// One agent's rows: for each window of its limits, the bar on the left
@@ -496,6 +498,13 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
         let none = if style.short { "nothing read" } else { "no limits read yet" };
         return vec![(name(true).into_iter().chain([Span::styled(none, dim())]).collect(), Vec::new())];
     };
+    // Give spare label columns to the smallest bars, keeping percentages aligned.
+    let label = if style.cells == 4 && !style.named {
+        usage.windows.iter().map(|w| w.name().width() + 1).max().unwrap_or(8).min(8)
+    } else {
+        8
+    };
+    let cells = style.cells + (8 - label);
     // An agent that was not used for a while has old numbers.
     let read = (now - usage.as_of).num_seconds();
     let mut rows = Vec::new();
@@ -511,23 +520,15 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
             _ if wall.is_some() => Color::Yellow,
             _ => Color::Green,
         };
-        let full = (used / 100.0 * style.cells as f64).round() as usize;
+        let full = (used / 100.0 * cells as f64).round() as usize;
         let mut left: Vec<Span> = name(i == 0).into_iter().collect();
         left.extend([
-            Span::raw(format!("{:<8}", window.name())),
+            Span::raw(format!("{:<label$}", window.name())),
             Span::styled("█".repeat(full), Style::new().fg(color)),
-            Span::styled("░".repeat(style.cells - full), dim()),
+            Span::styled("░".repeat(cells - full), dim()),
             Span::styled(format!(" {used:>3.0}%"), bold().fg(color)),
         ]);
         let red = bold().fg(color);
-        let mut right = Vec::new();
-        match (wall, style.short) {
-            (Some(0), false) => right.push(Span::styled("at the limit  ", red)),
-            (Some(0), true) => right.push(Span::styled("! now  ", red)),
-            (Some(secs), false) => right.push(Span::styled(format!("limit in {}  ", span(secs)), red)),
-            (Some(secs), true) => right.push(Span::styled(format!("! {}  ", span(secs)), red)),
-            (None, _) => {}
-        }
         let left_secs = window.resets_at - now.timestamp();
         let resets = match (over, style.short) {
             // The money, for credits.
@@ -540,7 +541,27 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
             (false, false) => format!("resets in {}", span(left_secs)),
             (false, true) => format!("↻ {}", span(left_secs)),
         };
-        right.push(Span::styled(resets, dim()));
+        let reset = Span::styled(resets, dim());
+        let mut right = Vec::new();
+        if let Some(secs) = wall {
+            let warning = |short| match (secs, short) {
+                (0, false) => "at the limit".to_string(),
+                (0, true) => "! now".to_string(),
+                (_, false) => format!("limit in {}", span(secs)),
+                (_, true) => format!("! {}", span(secs)),
+            };
+            let inline = Span::styled(format!("{}  ", warning(style.short)), red);
+            if let Some(width) = style.wrap_at {
+                let needed = left.iter().map(Span::width).sum::<usize>() + 2 + reset.width();
+                if needed <= width && needed + inline.width() > width {
+                    rows.push((left, vec![reset]));
+                    rows.push((Vec::new(), vec![Span::styled(warning(false), red)]));
+                    continue;
+                }
+            }
+            right.push(inline);
+        }
+        right.push(reset);
         if i == 0 && read >= 900 && !style.short {
             right.push(Span::styled(format!("  read {} ago", span(read)), dim()));
         }
@@ -565,8 +586,8 @@ fn usage_rows(agent: &str, usage: Option<&Usage>, style: UsageStyle, now: chrono
 
 /// The boxes of the usage panel in `width` columns, each with its title
 /// and its lines. Each agent has a box, side by side. With less room the
-/// bars are shorter, then the words are, and then the times go on a line
-/// under each bar. When a box cannot hold a bar, one box holds every
+/// bars are shorter, then the words are, and then warnings and reset times wrap
+/// only where needed. When a box cannot hold a bar, one box holds every
 /// agent, each line with its agent's name.
 fn usage_boxes(agents: &[(&'static str, Option<Usage>)], width: usize, now: chrono::DateTime<chrono::Utc>) -> Vec<(String, Vec<Line<'static>>)> {
     // A box has a border and a column of padding on each side.
@@ -590,13 +611,13 @@ fn usage_boxes(agents: &[(&'static str, Option<Usage>)], width: usize, now: chro
             agents.iter().zip(each).map(|((agent, _), lines)| (agent.to_string(), lines)).collect()
         };
         for (cells, short) in styles {
-            let each = each(UsageStyle { cells, short, named: false });
+            let each = each(UsageStyle { cells, short, named: false, wrap_at: None });
             if each.iter().all(|rows| fits(rows, width)) {
                 return titled(each.into_iter().map(|rows| lines(rows, width)).collect());
             }
         }
         // The boxes stay while a bar with its number fits in one.
-        let small = each(UsageStyle { cells: 4, short: true, named: false });
+        let small = each(UsageStyle { cells: 4, short: true, named: false, wrap_at: Some(width) });
         // A line of words alone is cut where the box ends.
         let wide = |spans: &[Span]| spans.iter().map(Span::width).sum::<usize>();
         let bars = |rows: &[(Vec<Span>, Vec<Span>)]| rows.iter().all(|(left, right)| wide(right) == 0 || wide(left) <= width);
@@ -604,8 +625,14 @@ fn usage_boxes(agents: &[(&'static str, Option<Usage>)], width: usize, now: chro
             let under = |rows: Vec<(Vec<Span<'static>>, Vec<Span<'static>>)>| -> Vec<Line<'static>> {
                 rows.into_iter()
                     .flat_map(|(left, right)| {
-                        let times = (wide(&right) > 0).then(|| Line::from(right).right_aligned());
-                        [Some(spread(left, Vec::new(), width)), times].into_iter().flatten()
+                        let pair = if wide(&right) == 0 {
+                            [Some(spread(left, Vec::new(), width)), None]
+                        } else if wide(&left) + 2 + wide(&right) <= width {
+                            [Some(spread(left, right, width)), None]
+                        } else {
+                            [Some(Line::from(left)), Some(Line::from(right).right_aligned())]
+                        };
+                        pair.into_iter().flatten()
                     })
                     .collect()
             };
@@ -613,12 +640,12 @@ fn usage_boxes(agents: &[(&'static str, Option<Usage>)], width: usize, now: chro
         }
     }
     for (cells, short) in styles {
-        let rows = all(UsageStyle { cells, short, named: true });
+        let rows = all(UsageStyle { cells, short, named: true, wrap_at: None });
         if fits(&rows, inner(1)) {
             return vec![(String::new(), lines(rows, inner(1)))];
         }
     }
-    let under = all(UsageStyle { cells: 4, short: true, named: true })
+    let under = all(UsageStyle { cells: 4, short: true, named: true, wrap_at: None })
         .into_iter()
         .flat_map(|(left, right)| [Line::from(left), Line::from(right).right_aligned()])
         .collect();
@@ -1477,29 +1504,29 @@ mod tests {
             ]
             .map(|l: &str| l.to_string())
         );
-        // Then the times under each bar.
+        // Keep resets inline and wrap only warnings and details that need the space.
         assert_eq!(
             screen(&mut app, 100, 10),
             [
                 "╭ claude usage ─────────────────╮╭ codex usage ───────────────────╮╭ pi usage ─────────────── mini ╮",
-                "│ 5h      ██░░  50%             ││ week    ░░░░   0%              ││ 24h     3.6k tokens           │",
-                "│              ! 1h 0m  ↻ 4h 0m ││                         ↻ done ││ week    47.7M tokens          │",
-                "│ week    ██░░  41%             ││ resets  1 to use               ││                               │",
-                "│                      ↻ 2d 18h ││ spend limit reached            ││                               │",
-                "│ fable   ████  88%             ││                                ││                               │",
-                "│           ! 13h 49m  ↻ 2d 18h ││                                ││                               │",
+                "│ 5h      ██░░  50%     ↻ 4h 0m ││ week ░░░░░░░   0%      ↻ done  ││ 24h     3.6k tokens           │",
+                "│                limit in 1h 0m ││ resets  1 to use               ││ week    47.7M tokens          │",
+                "│ week    ██░░  41%    ↻ 2d 18h ││ spend limit reached            ││                               │",
+                "│ fable   ████  88%    ↻ 2d 18h ││                                ││                               │",
+                "│              limit in 13h 49m ││                                ││                               │",
                 "│ credits ██░░  38%             ││                                ││                               │",
                 "│               $7.65 of $20.00 ││                                ││                               │",
+                "│                               ││                                ││                               │",
                 "╰───────────────────────────────╯╰────────────────────────────────╯╰───────────────────────────────╯",
             ]
             .map(|l: &str| l.to_string())
         );
-        // The same, with words cut where a box ends.
+        // With even less room the times go under each bar.
         assert_eq!(
             screen(&mut app, 80, 10),
             [
                 "╭ claude usage ───────────╮╭ codex usage ───────────╮╭ pi usage ───────── mini ╮",
-                "│ 5h      ██░░  50%       ││ week    ░░░░   0%      ││ 24h     3.6k tokens     │",
+                "│ 5h      ██░░  50%       ││ week ░░░░░░░   0%      ││ 24h     3.6k tokens     │",
                 "│        ! 1h 0m  ↻ 4h 0m ││                 ↻ done ││ week    47.7M tokens    │",
                 "│ week    ██░░  41%       ││ resets  1 to use       ││                         │",
                 "│                ↻ 2d 18h ││ spend limit reached    ││                         │",
@@ -1529,6 +1556,14 @@ mod tests {
                 "╰────────────────────────────────────────────────╯",
             ]
             .map(|l: &str| l.to_string())
+        );
+        // Two short labels leave room for a longer bar and both reset times.
+        let mut compact = app.usage.clone();
+        compact[0].1.as_mut().unwrap().windows = vec![window(300, 58.0, 120), window(10080, 53.0, 106 * 60)];
+        let boxes = usage_boxes(&compact, 100, now);
+        assert_eq!(
+            boxes[0].1.iter().map(Line::to_string).collect::<Vec<_>>(),
+            ["5h   ████░░░  58%     ↻ 2h 0m", "week ████░░░  53%    ↻ 4d 10h", "               limit in 2d 6h"]
         );
         app.usage.push(("new", None));
         let four = screen(&mut app, 320, 9).join("\n");
