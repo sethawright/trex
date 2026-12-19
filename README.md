@@ -416,7 +416,8 @@ and the settled ones are below, each folded to one line.
 
 | Key | What it does |
 | --- | --- |
-| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up, from one panel into the next. `g` and `G` go to the top and the bottom. |
+| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up, from one panel into the next. `g` or `Home` goes to the top and `G` or `End` goes to the bottom. |
+| `?` | Show or hide keybinding hints. They start hidden. |
 | `tab` | The next panel. |
 | `h` `l` | Fold and unfold the section you are in. `enter` on a section does both. |
 | `enter` | Go to the thread's session. A settled thread is reopened first. |
@@ -531,7 +532,10 @@ folder shared between machines does not run it on each one. If you change a
 file some other way, the next trex command gives it its schedule.
 
 A schedule is one of `every 30m`, `every 2h`, `hourly`, `hourly :15`,
-`daily 09:00`, `weekdays 09:00`, or days and a time, such as `mon,thu 14:30`.
+`daily 09:00`, `weekdays 09:00`, days and a time such as `mon,thu 14:30`,
+`monthly 09:00` (the first of each month), or `monthly 19 09:00` (day 19).
+Monthly days are 1 through 31; months without the chosen day are skipped.
+Times use the machine’s local timezone.
 A machine that was asleep at the time runs a timed routine once when it
 wakes.
 

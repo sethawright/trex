@@ -179,7 +179,10 @@ fn read_conversation(agent: Agent, entries: impl Iterator<Item = serde_json::Val
             Agent::Claude => match entry["type"].as_str() {
                 // A tool's result is also filed as a user message.
                 Some("user") if entry["isMeta"] != true && text_of(&entry["message"]["content"]).is_some() => prompts += 1,
-                Some("assistant") => said(text_of(&entry["message"]["content"]), prompts),
+                // A progress update before a tool call is not the final reply.
+                Some("assistant") if entry["message"]["stop_reason"] != "tool_use" => {
+                    said(text_of(&entry["message"]["content"]), prompts)
+                }
                 _ => {}
             },
             Agent::Codex => match (entry["type"].as_str(), entry["payload"]["type"].as_str()) {
@@ -288,6 +291,15 @@ pub fn installed_models() -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn claude_progress_does_not_end_the_wait_for_a_reply() {
+        let entries = [
+            json!({"type": "user", "message": {"content": "audit"}}),
+            json!({"type": "assistant", "message": {"stop_reason": "tool_use", "content": [{"type": "text", "text": "checking"}]}}),
+        ];
+        assert!(!read_conversation(Agent::Claude, entries.into_iter()).answered);
+    }
 
     #[test]
     fn a_claude_conversation_counts_typed_prompts_and_keeps_the_last_reply() {

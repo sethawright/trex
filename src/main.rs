@@ -1114,6 +1114,12 @@ pub fn follow_label(mut thread: Thread, label: &str) -> Result<()> {
 
 pub fn settle(mut thread: Thread) -> Result<()> {
     let session = live_session(&thread)?.map(str::to_string);
+    // The final reply may have landed after the watcher saw the done event.
+    if thread.agent_status.as_ref().is_some_and(|status| status.state == "done") {
+        if let Some(message) = agent::conversation(&thread).last_message {
+            thread.last_message = Some(message.chars().take(600).collect());
+        }
+    }
     thread.state = State::Settled;
     // Opened again, it is yours: it does not settle by itself a second time.
     thread.unattended = false;

@@ -116,8 +116,11 @@ host = "MACHINE"    # the machine that runs it, as `trex status` prints
 ```
 
 The schedule is one of: `every 30m`, `every 2h`, `hourly`, `hourly :15`,
-`daily 09:00`, `weekdays 09:00`, or days and a 24-hour time such as
-`mon,thu 14:30`. Nothing else is accepted: no cron lines, no `mon-fri`, no
+`daily 09:00`, `weekdays 09:00`, days and a 24-hour time such as
+`mon,thu 14:30`, `monthly 09:00` (the first of each month), or
+`monthly 19 09:00` (day 19). Monthly days are 1 through 31; months without
+that day are skipped. Times use the machine’s local timezone.
+Nothing else is accepted: no cron lines, no `mon-fri`, no
 `9am`, one time only.
 
 ```sh

@@ -630,6 +630,7 @@ struct App {
     host: String,
     panels: Vec<Panel>,
     focus: usize,
+    show_hints: bool,
     threads: Threads,
     routines: Routines,
     usage: Vec<(&'static str, Option<Usage>)>,
@@ -655,6 +656,7 @@ impl App {
             host: host.to_string(),
             panels: panels.to_vec(),
             focus: 0,
+            show_hints: false,
             threads: Threads::new(states),
             routines: Routines::default(),
             usage: Vec::new(),
@@ -727,6 +729,10 @@ impl App {
         let step = match key {
             _ if linked.is_some() => linked.unwrap_or(Step::Stay),
             Key::Tab(back) => Step::Leave(back),
+            Key::Char('?') => {
+                self.show_hints = !self.show_hints;
+                Step::Stay
+            }
             Key::Char('n') => Step::Do(Job::New),
             Key::Char('r') => {
                 self.typing = Some(String::new());
@@ -768,6 +774,9 @@ impl App {
     }
 
     fn hints(&self) -> Vec<(&'static str, &'static str)> {
+        if !self.show_hints {
+            return Vec::new();
+        }
         let mut hints = match self.panels[self.focus] {
             Panel::Threads => vec![("j/k", "move"), ("h/l", "fold"), ("enter", "open"), ("s", "settle/reopen"), ("x", "delete"), ("po/pc", "pr"), ("lo/lc", "linear")],
             Panel::Routines => vec![("j/k", "move"), ("enter", "run now"), ("s", "enable/disable"), ("e", "edit"), ("x", "delete")],
@@ -1210,9 +1219,23 @@ mod tests {
     }
 
     #[test]
+    fn question_mark_toggles_hints_without_moving_the_cursor() {
+        let mut app = app(&[Panel::Threads]);
+        app.press(Key::Down);
+        let hidden = screen(&mut app, 72, 14);
+        assert!(!hidden.join(" ").contains("j/k move"));
+        let toggle = Event::Key(event::KeyEvent::from(KeyCode::Char('?')));
+        app.press(key(&toggle, false).unwrap());
+        assert!(screen(&mut app, 72, 14).join(" ").contains("j/k move"));
+        app.press(key(&toggle, false).unwrap());
+        assert_eq!(screen(&mut app, 72, 14), hidden);
+    }
+
+    #[test]
     fn both_panels_are_drawn() {
         let mut app = app(&Panel::ALL);
         app.threads.threads[0].agent_status = Some(store::AgentStatus { state: "blocked".into(), kind: Some("permission".into()), msg: None });
+        app.press(Key::Char('?'));
         let lines = screen(&mut app, 72, 14);
         assert_eq!(
             lines,
@@ -1238,10 +1261,13 @@ mod tests {
 
     #[test]
     fn one_panel_alone_is_drawn() {
-        let lines = screen(&mut app(&[Panel::Routines]), 60, 8);
+        let mut app = app(&[Panel::Routines]);
+        let lines = screen(&mut app, 60, 8);
         assert!(lines[0].starts_with("╭ routines ─"), "{}", lines[0]);
         assert!(lines[1].contains("▌ ● triage"), "{}", lines[1]);
-        let foot = lines.join("\n");
+        assert!(lines[7].starts_with("╰"));
+        app.press(Key::Char('?'));
+        let foot = screen(&mut app, 60, 8).join("\n");
         assert!(foot.contains("enter run now"), "{foot}");
         assert!(!foot.contains("tab"), "{foot}");
     }
