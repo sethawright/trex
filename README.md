@@ -172,8 +172,8 @@ author uses, with `ctrl+f` as the prefix:
 Every action is also in Rex's command palette under "Thread:", so you can
 try one before you bind it.
 
-PR Review and Diff each open in their own tab in the focused thread.
-Run the action again to focus an open tab or restore a closed one.
+PR Review and Diff follow the focused thread’s [layout](#a-threads-layout).
+Run the action again to focus an open tab or pane, or restore a closed one.
 
 | Palette action | Action ID | Layout entry |
 | --- | --- | --- |
@@ -314,12 +314,13 @@ In a `command`, `{base}` is the branch the thread started from, and
 committed yet. Of the thread's pull request, `{pr}` is the number,
 `{pr_repo}` is `owner/name`, and `{pr_url}` is the address.
 
-The first `pr` and `changed` entries are the PR Review and Diff tabs.
-They open in separate tabs even if an older config specifies `split`.
-Other entries use `split` and `ratio` when set.
+Omit `split` to open an entry in its own tab. For example, to open
+Lazygit beside the agent instead, add `split = "right"` and `ratio = 50`
+to the `changes` entry. The same settings apply whether trex opens it
+automatically or you choose **Thread: Diff**.
 
 Automatic opens happen once per session and leave focus where it is.
-A closed tab stays closed until you request it from the palette or
+A closed tab or pane stays closed until you request it from the palette or
 reopen the thread. A routine’s run gets its tabs when it becomes yours.
 
 ### The usage panel
