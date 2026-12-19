@@ -117,8 +117,15 @@ fn with_shell(command: &[String]) -> Vec<String> {
     if command.is_empty() {
         return Vec::new();
     }
-    let script = r#""$@"; exec "${SHELL:-/bin/sh}""#;
-    ["sh", "-c", script, "sh"].map(String::from).into_iter().chain(command.iter().cloned()).collect()
+    // Rex identifies the foreground process group leader for key routing.
+    // Interactive job control gives the command its own group, so Rex sees
+    // Neovim instead of the waiting shell. Skip the wrapper's startup files.
+    let script = r#"set +o history; "$@"; exec "${SHELL:-/bin/sh}""#;
+    ["/bin/bash", "--noprofile", "--norc", "-imc", script, "trex-home"]
+        .map(String::from)
+        .into_iter()
+        .chain(command.iter().cloned())
+        .collect()
 }
 
 /// A pane's name: the file or the program that its command shows.
@@ -204,6 +211,15 @@ mod tests {
     }
 
     #[test]
+    fn home_commands_use_job_control_and_keep_arguments_literal() {
+        assert!(with_shell(&[]).is_empty());
+        let editor = ["nvim", "-c", "edit a file", "$HOME"].map(String::from);
+        let wrapped = with_shell(&editor);
+        assert_eq!(&wrapped[..4], ["/bin/bash", "--noprofile", "--norc", "-imc"]);
+        assert_eq!(&wrapped[6..], &editor);
+    }
+
+    #[test]
     fn the_chat_is_under_the_threads() {
         let chat = ["claude".to_string()];
         let both = [Panel::Threads, Panel::Routines];
@@ -212,7 +228,7 @@ mod tests {
         assert_eq!(column[0].command, ["trex", "tui", "threads"]);
         // A shell follows the agent, so that the pane stays.
         assert_eq!(column[1].command.last().map(String::as_str), Some("claude"));
-        assert_eq!(column[1].command[0], "sh");
+        assert_eq!(column[1].command[0], "/bin/bash");
         // One pane for the panels: the chat is under it.
         let column = right_column(&both, false, &chat, "trex");
         assert_eq!(labels(&column), [("trex", 4), ("chat", 4)]);
