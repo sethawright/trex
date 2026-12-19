@@ -37,13 +37,11 @@ pub fn ensure() -> Result<String> {
     let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
     // The first on the right, the rest below it, each with its share.
     let column = right_column(&config.home.panels(), config.home.split, &config.home.chat, &trex);
-    let mut beside = session.block_id.clone();
-    for (i, pane) in column.iter().enumerate() {
-        // A pane below takes the share of the panes from it on down.
-        let below: u32 = column[i..].iter().map(|p| p.parts).sum();
-        let above = column[i.saturating_sub(1)].parts;
-        let (side, ratio) = if i == 0 { ("right", 50) } else { ("below", (100 * below / (below + above)) as u8) };
-        beside = rex::split(&session.session_id, &beside, side, &dir, &pane.label, ratio, &pane.command)?;
+    if let Some(first) = column.first() {
+        let top = rex::split(&session.session_id, &session.block_id, "right", &dir, &first.label, 50, &first.command)?;
+        split_column(&column, &top, &mut |block, pane, ratio| {
+            rex::split(&session.session_id, block, "below", &dir, &pane.label, ratio, &pane.command)
+        })?;
     }
     // The panes of `above` and `below`, over and under the first one. The
     // panels were put on the right before this, so that they have the
@@ -72,6 +70,26 @@ struct Pane {
     command: Vec<String>,
     /// Its share of the height, against the others'.
     parts: u32,
+}
+
+/// Split the column into two groups, then divide each group in turn.
+/// Chaining 60%, 33%, 50% splits makes Rex see a tiny overlap between
+/// chat and routines, so directional focus skips the adjacent pane.
+/// With weights 4:4:1:1 the two pairs instead split at 20%, then 50% each.
+fn split_column(
+    panes: &[Pane],
+    top: &str,
+    split: &mut impl FnMut(&str, &Pane, u8) -> Result<String>,
+) -> Result<()> {
+    if panes.len() < 2 {
+        return Ok(());
+    }
+    let (upper, lower) = panes.split_at(panes.len() / 2);
+    let parts = |group: &[Pane]| group.iter().map(|p| p.parts).sum::<u32>();
+    let ratio = 100 * parts(lower) / parts(panes);
+    let bottom = split(top, &lower[0], ratio as u8)?;
+    split_column(upper, top, split)?;
+    split_column(lower, &bottom, split)
 }
 
 /// The panes on the right, from the top. With `split`, each panel has a
@@ -217,6 +235,22 @@ mod tests {
         let wrapped = with_shell(&editor);
         assert_eq!(&wrapped[..4], ["/bin/bash", "--noprofile", "--norc", "-imc"]);
         assert_eq!(&wrapped[6..], &editor);
+    }
+
+    #[test]
+    fn chat_and_routines_meet_at_the_boundary_between_pairs() {
+        let panels = [Panel::Threads, Panel::Routines, Panel::Usage];
+        let column = right_column(&panels, true, &["codex".into()], "trex");
+        let mut splits = Vec::new();
+        split_column(&column, &column[0].label, &mut |above, pane, ratio| {
+            splits.push((above.to_string(), pane.label.clone(), ratio));
+            Ok(pane.label.clone())
+        }).unwrap();
+        assert_eq!(splits, [
+            ("threads".into(), "routines".into(), 20),
+            ("threads".into(), "chat".into(), 50),
+            ("routines".into(), "usage".into(), 50),
+        ]);
     }
 
     #[test]
