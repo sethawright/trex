@@ -57,6 +57,18 @@ pub fn worktree_of(repo: &Path, branch: &str) -> Option<PathBuf> {
     None
 }
 
+/// Accept only the registered root of a worktree with a local branch.
+pub fn linked_branch(repo: &Path, path: &Path) -> Result<String> {
+    let branch = git(path, &["branch", "--show-current"])?;
+    if branch.is_empty() {
+        bail!("detached HEAD: create a local branch before adoption");
+    }
+    if worktree_of(repo, &branch).and_then(|p| p.canonicalize().ok()).as_deref() != Some(path) {
+        bail!("{} is not the worktree root for {branch}", path.display());
+    }
+    Ok(branch)
+}
+
 /// Makes a worktree at `path` on `branch`, which exists already.
 pub fn add_worktree_on(repo: &Path, path: &Path, branch: &str) -> Result<()> {
     if let Some(parent) = path.parent() {

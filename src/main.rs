@@ -36,6 +36,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Register an existing linked worktree as a settled thread
+    Adopt {
+        /// Root of a worktree under ~/worktrees/PROJECT
+        path: PathBuf,
+        /// Override the thread name without renaming the branch or directory
+        #[arg(short, long)]
+        name: Option<String>,
+    },
     /// Start a thread: a worktree, a Rex session, and an agent
     New {
         /// The agent's first message. With no --name, the thread is named from
@@ -246,6 +254,13 @@ fn run(cli: Cli) -> Result<()> {
         install::ensure();
     }
     match cli.command {
+        Cmd::Adopt { path, name } => {
+            let path = path.canonicalize().context("cannot resolve worktree")?;
+            let name = name.or_else(|| path.file_name()?.to_str().map(String::from));
+            let thread = create(None, name, Project::Existing(path), Settings::default(), None, None)?;
+            println!("adopted {}", thread.id());
+            Ok(())
+        }
         Cmd::New { prompt, name, project, no_project, model, workspace, base, issue } => {
             let prompt = (!prompt.is_empty()).then(|| prompt.join(" "));
             let project = if no_project { Project::None } else { Project::Named(project) };
@@ -305,6 +320,7 @@ fn run(cli: Cli) -> Result<()> {
 
 /// What `trex new` was told about the project.
 enum Project {
+    Existing(PathBuf),
     /// No project: a scratch thread.
     None,
     /// A name or a path, or nothing, which means the current directory.
@@ -642,7 +658,12 @@ fn create(
         (Some(issue), None) => Some(issue.brief()),
         (None, prompt) => prompt,
     };
+    let existing = match &project {
+        Project::Existing(path) => Some(path.clone()),
+        _ => None,
+    };
     let repo = match project {
+        Project::Existing(path) => Some(git::main_checkout(&path)?),
         Project::None => None,
         Project::Named(given) => Some(find_repo(&config, given)?),
     };
@@ -690,6 +711,18 @@ fn create(
         Some(_) => store::home()?.join("worktrees").join(&project),
         None => config.scratch_dir()?,
     };
+    let adopted = if let Some(path) = existing {
+        if path.parent() != Some(parent.as_path()) || repo.as_ref() == Some(&path) {
+            bail!("expected a linked worktree under {}", parent.display());
+        }
+        if store::exists(&project, &slug)? || store::all()?.iter().any(|t| t.workspace == path) {
+            bail!("thread name or worktree already in use");
+        }
+        let branch = git::linked_branch(repo.as_ref().context("missing project")?, &path)?;
+        Some((path, Some(branch)))
+    } else {
+        None
+    };
     let taken = |slug: &str| -> Result<bool> {
         if store::exists(&project, slug)? {
             return Ok(true);
@@ -704,14 +737,16 @@ fn create(
     };
     let mut unique = slug.clone();
     let mut n = 2;
-    while taken(&unique)? {
+    while adopted.is_none() && taken(&unique)? {
         unique = format!("{slug}-{n}");
         n += 1;
     }
     let slug = unique;
 
-    let (workspace, branch) = match &repo {
-        Some(repo) if worktree => {
+    let adopting = adopted.is_some();
+    let (workspace, branch) = match (&repo, adopted) {
+        (_, Some(pair)) => pair,
+        (Some(repo), None) if worktree => {
             let path = parent.join(&slug);
             let branch = linear_branch.clone().unwrap_or_else(|| slug.clone());
             if git::branch_exists(repo, &branch) {
@@ -727,8 +762,8 @@ fn create(
             }
             (path, Some(branch))
         }
-        Some(repo) => (repo.clone(), None),
-        None => {
+        (Some(repo), None) => (repo.clone(), None),
+        (None, None) => {
             let path = parent.join(&slug);
             std::fs::create_dir_all(&path).with_context(|| format!("cannot create {}", path.display()))?;
             (path, None)
@@ -768,6 +803,12 @@ fn create(
         created_at: now.clone(),
         updated_at: now,
     };
+    if adopting {
+        thread.state = State::Settled;
+        thread.pr = git::pull_request(thread.repo.as_ref().unwrap(), thread.branch.as_deref().unwrap());
+        store::save(&mut thread)?;
+        return Ok(thread);
+    }
     store::save(&mut thread)?;
     open_session(&mut thread).with_context(|| {
         format!("the thread {} was made, but its session was not; try: trex reopen {}", thread.id(), thread.id())

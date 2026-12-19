@@ -104,6 +104,7 @@ trex new --project api "add a health check"
 trex new --no-project "what is a monad"  # no repo: a scratch folder
 trex new --model codex "add a health check"   # Codex; or pi, or agent/model
 trex new --issue ENG-123                 # from a Linear issue
+trex adopt ~/worktrees/api/fix-login     # register an existing branch as a settled thread
 trex issues                              # your open Linear issues
 trex list
 trex list attn                           # only the threads that need you
