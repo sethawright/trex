@@ -52,11 +52,7 @@ pub fn program_status(session_id: &str, block_id: &str) -> Result<Value> {
 }
 
 pub fn session_exists(session_id: &str) -> Result<bool> {
-    let reply: Value = serde_json::from_str(&rex(&["ls", "--json"])?).context("rex ls did not print JSON")?;
-    let sessions = reply.get("sessions").and_then(Value::as_array);
-    Ok(sessions.is_some_and(|list| {
-        list.iter().any(|s| s.get("session_id").and_then(Value::as_str) == Some(session_id))
-    }))
+    Ok(session_labels()?.contains_key(session_id))
 }
 
 /// Types `text` into a terminal and presses Enter.
@@ -67,12 +63,19 @@ pub fn submit(session_id: &str, block_id: &str, text: &str) -> Result<()> {
 
 /// The label of each session, by session ID.
 pub fn session_labels() -> Result<std::collections::HashMap<String, String>> {
-    let reply: Value = serde_json::from_str(&rex(&["ls", "--json"])?).context("rex ls did not print JSON")?;
-    let sessions = reply.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
-    Ok(sessions
-        .iter()
-        .filter_map(|s| Some((s.get("session_id")?.as_str()?.to_string(), s.get("label")?.as_str()?.to_string())))
-        .collect())
+    // A missing or malformed list must not authorize deleting a workspace.
+    #[derive(serde::Deserialize)]
+    struct Listing {
+        sessions: Vec<Entry>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        session_id: String,
+        #[serde(default)]
+        label: String,
+    }
+    let reply: Listing = serde_json::from_str(&rex(&["ls", "--json"])?).context("invalid rex ls response")?;
+    Ok(reply.sessions.into_iter().map(|s| (s.session_id, s.label)).collect())
 }
 
 /// The ID of the session labeled `label`, if there is one.

@@ -1130,14 +1130,36 @@ pub fn settle(mut thread: Thread) -> Result<()> {
     store::save(&mut thread)?;
     println!("settled {}", thread.id());
     if let Some(session) = session {
-        // The last session leaves the home session behind it, so that the
-        // machine still has one to be in. The settle does not wait on it.
-        if let Err(err) = home::ensure_before_closing(&session) {
-            eprintln!("trex: the home session was not made: {err:#}");
-        }
-        rex::kill_session(&session)?;
+        end_session(&session)?;
     }
     Ok(())
+}
+
+fn end_session(session: &str) -> Result<()> {
+    if let Err(err) = home::ensure_before_closing(session) {
+        eprintln!("trex: the home session was not made: {err:#}");
+    }
+    rex::kill_session(session)
+}
+
+/// Settling clears the stored ID before Rex closes the session. A failed
+/// close can thus leave only the exact project/slug label to find it by.
+fn session_for_cleanup(thread: &Thread) -> Result<Option<String>> {
+    let name = thread.id();
+    let mut matches = rex::session_labels()?.into_iter()
+        .filter(|(id, label)| Some(id) == thread.rex_session.as_ref() || label == &name);
+    let Some((session, _)) = matches.next() else {
+        return Ok(None);
+    };
+    if matches.next().is_some() {
+        bail!("{name}: multiple Rex sessions match; check rex ls before deleting");
+    }
+    for owner in store::all()? {
+        if owner.rex_session.as_ref() == Some(&session) && (owner.id() != name || owner.state != State::Settled) {
+            bail!("{name}: Rex session {session} belongs to an open or different thread ({})", owner.id());
+        }
+    }
+    Ok(Some(session))
 }
 
 /// Why removing the thread would lose work, or None when it would not.
@@ -1184,6 +1206,15 @@ fn clean_one(thread: &Thread, force: bool, dry_run: bool) -> Result<()> {
         }
     }
     let mut removed = Vec::new();
+    if let Some(session) = session_for_cleanup(thread)? {
+        if !dry_run {
+            end_session(&session)?;
+            if rex::session_exists(&session)? {
+                bail!("{}: Rex session {session} is still open", thread.id());
+            }
+        }
+        removed.push(format!("Rex session {session}"));
+    }
     match (&thread.repo, &thread.branch) {
         (Some(repo), Some(branch)) => {
             if thread.workspace.is_dir() {

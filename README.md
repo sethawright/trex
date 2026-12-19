@@ -117,6 +117,11 @@ trex clean                               # delete every thread whose PR is merge
 trex status
 ```
 
+Before removing a settled thread, `trex delete` and `trex clean` check Rex
+for a leftover session by stored ID or exact `project/name` label. They close
+it first and stop if the match is ambiguous or the session cannot be closed.
+Use `--dry-run` to preview what would be removed.
+
 ### Names
 
 A thread and its Rex session have one name: `project/name`. To rename a
