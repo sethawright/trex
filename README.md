@@ -14,6 +14,11 @@ you? trex gives each task a **thread**: its own git worktree, its own Rex
 session, and one coding-agent conversation. Then it watches the agents and
 sorts the threads for you.
 
+![trex tui showing two threads that need attention, three working, and two settled, with scheduled routines below](assets/threads.png)
+
+Press `?` in `trex tui` to show the shortcuts. Here, the login fix is waiting
+for permission. Press `Enter` to open its Rex session.
+
 ```console
 $ trex list
 attn     api/fix-login-redirect   claude  Fix the login redirect loop
@@ -313,20 +318,15 @@ each agent's plan limits are. Each agent has a box, with a line for each
 window, such as five hours or a week: how much is used and when the window
 is empty again.
 
-```text
-╭ claude usage ────────────────────────────────────────╮╭ codex usage ──────────────────────────────╮
-│ 5h   ████████░░░░░░░░  50%  limit in 1h  resets in 4h ││ week ███░░░░░░░░░░░░░  16%  resets in 3d 2h │
-│ week ███████░░░░░░░░░  41%          resets in 2d 18h ││                                            │
-╰──────────────────────────────────────────────────────╯╰────────────────────────────────────────────╯
-```
+![Compact usage panel showing Claude and Codex limits, reset times, and Pi token counts](assets/usage.png)
 
-The panel is drawn for the room it has. Each agent keeps its box. With less
-width, the bars are shorter; then the words are, with `!` for the limit and
-`↻` for the reset; then the times go under each bar. When a box cannot hold
-a bar, one box holds every agent.
+In a narrow pane, `↻` marks the next reset. The warning below Claude’s
+weekly bar shows that at this pace you’ll hit the limit in 2 days and
+6 hours, before the reset in 4 days and 10 hours.
 
-`limit in` is there when the use so far in the window, if it goes on at the
-same rate, hits the limit before the window is empty again.
+As the pane narrows, trex shortens the bars, abbreviates `limit in` to
+`!` when needed, and wraps times below the bars. When separate boxes
+no longer fit, the agents share one box.
 
 A bar is green under 60 percent, yellow from 60, and red from 85. A window
 with a limit ahead is yellow at the least.
