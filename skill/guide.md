@@ -63,6 +63,15 @@ user can see it and answer it. `trex new` does not wait for the agent.
 Write the prompt as a full brief. The new agent knows nothing of your
 conversation: say what to do, where, and how to tell that it is done.
 
+## Adopt an existing worktree
+
+Run `trex adopt ~/worktrees/PROJECT/NAME` to register an existing linked
+worktree as a settled thread. It must have a local branch. Use `-n NAME`
+to choose a different thread name without changing the branch or folder.
+Adoption keeps local changes and starts no agent. Use `trex reopen PROJECT/NAME`
+to start a session. The usual cleanup rules apply to the adopted worktree
+and branch, so check `trex clean --dry-run PROJECT/NAME` before removal.
+
 ## Follow a thread
 
 ```sh
