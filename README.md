@@ -332,16 +332,9 @@ is empty again.
 
 ![Compact usage panel showing Claude and Codex limits, reset times, and Pi token counts](assets/usage.png)
 
-In a narrow pane, `↻` marks the next reset. The warning below Claude’s
-weekly bar shows that at this pace you’ll hit the limit in 2 days and
-6 hours, before the reset in 4 days and 10 hours.
-
-As the pane narrows, trex shortens the bars, abbreviates `limit in` to
-`!` when needed, and wraps times below the bars. When separate boxes
-no longer fit, the agents share one box.
-
-A bar is green under 60 percent, yellow from 60, and red from 85. A window
-with a limit ahead is yellow at the least.
+In a narrow pane, `↻` marks the next reset. Each bar shows the percentage
+used. It turns yellow at 60% and red at 85%. When separate boxes no longer
+fit, the agents share one box.
 
 Unasked, trex reads no credentials and asks no server. Each agent says what
 it knows on your machine, so a number is as new as that agent's last answer:

@@ -64,25 +64,6 @@ impl Window {
     pub fn is_over(&self, now: DateTime<Utc>) -> bool {
         self.detail.is_none() && self.resets_at <= now.timestamp()
     }
-
-    /// The seconds until the limit is hit, if the use goes on at the rate
-    /// it had in this window so far, and that is before the window is
-    /// empty again. None: there is room until then, or it is too early in
-    /// the window to say.
-    pub fn wall_in(&self, now: DateTime<Utc>) -> Option<i64> {
-        let left = self.resets_at - now.timestamp();
-        let length = self.minutes * 60;
-        let gone = length - left;
-        // The first twentieth of a window says little about the rest.
-        if left <= 0 || length <= 0 || gone * 20 < length || self.used <= 0.0 {
-            return None;
-        }
-        if self.used >= 100.0 {
-            return Some(0);
-        }
-        let wall = ((100.0 - self.used) * gone as f64 / self.used) as i64;
-        (wall < left).then_some(wall)
-    }
 }
 
 /// What one agent last said of its limits.
@@ -696,18 +677,12 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_is_ahead_when_the_use_is_faster_than_the_window() {
+    fn expired_windows_and_day_labels() {
         let now = at("2026-12-18T12:00:00Z");
-        let window = |used: f64, left_minutes: i64| Window { label: None, detail: None, minutes: 300, used, resets_at: now.timestamp() + left_minutes * 60 };
-        // Half used with four of five hours left: the rest lasts one hour.
-        assert_eq!(window(50.0, 240).wall_in(now), Some(3600));
-        // Half used with one hour left: there is room.
-        assert_eq!(window(50.0, 60).wall_in(now), None);
-        // Ten minutes in is too early to say.
-        assert_eq!(window(20.0, 290).wall_in(now), None);
-        assert_eq!(window(100.0, 60).wall_in(now), Some(0));
-        assert!(window(90.0, -1).is_over(now));
-        assert_eq!(window(90.0, -1).wall_in(now), None);
+        let mut window = Window { label: None, detail: None, minutes: 300, used: 90.0, resets_at: now.timestamp() + 1 };
+        assert!(!window.is_over(now));
+        window.resets_at = now.timestamp();
+        assert!(window.is_over(now));
         assert_eq!(Window { label: None, detail: None, minutes: 4320, used: 0.0, resets_at: 0 }.name(), "3d");
     }
 
