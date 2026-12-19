@@ -415,7 +415,8 @@ and the settled ones are below, each folded to one line.
 
 | Key | What it does |
 | --- | --- |
-| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up, from one panel into the next. `g` and `G` go to the top and the bottom. |
+| `j` `k`, `ctrl+n` `ctrl+p`, arrows | Move down and up, from one panel into the next. `g` or `Home` goes to the top and `G` or `End` goes to the bottom. |
+| `?` | Show or hide keybinding hints. They start hidden. |
 | `tab` | The next panel. |
 | `h` `l` | Fold and unfold the section you are in. `enter` on a section does both. |
 | `enter` | Go to the thread's session. A settled thread is reopened first. |
