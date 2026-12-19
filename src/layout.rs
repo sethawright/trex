@@ -29,7 +29,8 @@ pub fn open(thread: &mut Thread) -> bool {
             return false;
         }
     };
-    let tabs: Vec<&Tab> = config.tabs(&thread.project).iter().filter(|t| !thread.opened_tabs.contains(&t.name)).collect();
+    let layout = config.tabs(&thread.project);
+    let tabs: Vec<&Tab> = layout.iter().filter(|t| !thread.opened_tabs.contains(&t.name)).collect();
     if tabs.is_empty() {
         return false;
     }
@@ -48,7 +49,14 @@ pub fn open(thread: &mut Thread) -> bool {
             continue;
         }
         let base = base.as_deref().unwrap_or("HEAD");
-        let made = place(thread, tab, base, &session, &agent, false);
+        let (label, command) = expand(thread, tab, base);
+        // The two palette views always get their own tabs, including
+        // when an older config still specifies a split for them.
+        let view = tab.when != When::Always && layout.iter().find(|t| t.when == tab.when) == Some(tab);
+        let made = match tab.split {
+            Some(side) if !view => rex::split(&session, &agent, side.as_str(), &thread.workspace, &label, tab.ratio(), &command),
+            _ => rex::new_window(&session, &label, &thread.workspace, &command),
+        };
         match made {
             Ok(_) => {
                 thread.opened_tabs.push(tab.name.clone());
@@ -86,9 +94,14 @@ pub fn show(session: &str, view: View) -> Result<()> {
             anyhow::bail!("could not find a pull request for {}", thread.id());
         }
     }
-    let agent = thread.agent_block.as_deref().context("this thread has no agent pane")?;
     let base = thread.repo.as_ref().map(|repo| config.base(&thread.project).unwrap_or_else(|| git::default_base(repo)));
-    place(&thread, tab, base.as_deref().unwrap_or("HEAD"), session, agent, true)?;
+    let (label, command) = expand(&thread, tab, base.as_deref().unwrap_or("HEAD"));
+    if let Some(window) = rex::window(session, &label)? {
+        rex::focus_window(session, &window)?;
+    } else {
+        let block = rex::new_window(session, &label, &thread.workspace, &command)?;
+        rex::focus_block(session, &block)?;
+    }
     if !thread.opened_tabs.contains(&tab.name) {
         // Re-read after the GitHub and Rex calls to preserve watcher updates.
         let mut current = store::find_by_session(session)?;
@@ -100,7 +113,7 @@ pub fn show(session: &str, view: View) -> Result<()> {
     Ok(())
 }
 
-fn place(thread: &Thread, tab: &Tab, base: &str, session: &str, agent: &str, focus: bool) -> Result<()> {
+fn expand(thread: &Thread, tab: &Tab, base: &str) -> (String, Vec<String>) {
     // A diff from here to the files is what a pull request would show,
     // with what is not committed yet.
     let fork = git::merge_base(&thread.workspace, base).unwrap_or_else(|| base.to_string());
@@ -115,19 +128,5 @@ fn place(thread: &Thread, tab: &Tab, base: &str, session: &str, agent: &str, foc
             .replace("{pr_url}", &url)
             .replace("{pr}", &number)
     };
-    let command: Vec<String> = tab.command.iter().map(fill).collect();
-    let label = fill(&tab.name);
-    if focus {
-        if let Some((block, _)) = rex::blocks(session)?.into_iter().find(|(_, name)| name == &label) {
-            return rex::focus_block(session, &block);
-        }
-    }
-    let block = match tab.side() {
-        Some(side) => rex::split(session, agent, side.as_str(), &thread.workspace, &label, tab.ratio(), &command),
-        None => rex::new_window(session, &label, &thread.workspace, &command),
-    }?;
-    if focus {
-        rex::focus_block(session, &block)?;
-    }
-    Ok(())
+    (fill(&tab.name), tab.command.iter().map(fill).collect())
 }

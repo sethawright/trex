@@ -149,6 +149,10 @@ pub fn open(url: &str) -> Result<()> {
     rex(&["open", url]).map(|_| ())
 }
 
+pub fn focus_window(session: &str, window: &str) -> Result<()> {
+    rex(&["window", "focus", "-s", session, window]).map(|_| ())
+}
+
 pub fn focus_block(session: &str, block: &str) -> Result<()> {
     rex(&["block", "focus", "-s", session, block]).map(|_| ())
 }

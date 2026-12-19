@@ -18,8 +18,6 @@
 //! name = "diff"
 //! command = ["lazygit"]             # unset: a shell
 //! when = "changed"                  # only once the thread changed files
-//! split = "right"                   # a pane beside the agent, not a tab
-//! ratio = 40                        # the percent of the split it gets
 //!
 //! [projects.dotfiles]
 //! workspace = "checkout"
@@ -112,14 +110,6 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// Review and diff panes stay beside the agent even when no side is configured.
-    pub fn side(&self) -> Option<Side> {
-        self.split.or(match self.when {
-            When::Always => None,
-            When::Changed | When::Pr => Some(Side::Right),
-        })
-    }
-
     pub fn ratio(&self) -> u8 {
         self.ratio.unwrap_or(50).clamp(10, 90)
     }

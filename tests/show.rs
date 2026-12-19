@@ -5,7 +5,7 @@ use std::process::Command;
 use serde_json::json;
 
 #[test]
-fn show_restores_closed_splits_and_focuses_existing_ones() {
+fn show_restores_closed_tabs_and_focuses_existing_ones() {
     let root = std::env::temp_dir().join(format!("trex-show-{}", uuid::Uuid::new_v4()));
     let record = root.join("threads/api/task.json");
     fs::create_dir_all(record.parent().unwrap()).unwrap();
@@ -39,11 +39,11 @@ fn show_restores_closed_splits_and_focuses_existing_ones() {
         &rex,
         r#"#!/bin/sh
 case "$*" in
-  "block ls -s session:test --json") /bin/cat blocks ;;
-  "split -s session:test -b block:agent "*)
-    echo "$*" >> splits
-    echo '{"block_ids":["block:new"]}' ;;
-  "block focus -s session:test "*) echo "$5" >> focused ;;
+  "session inspect session:test --json") /bin/cat windows ;;
+  "window new -s session:test "*)
+    echo "$*" >> created
+    printf '{"windows":[{"label":"%s","window_id":"window:live","focused_block_id":"block:new"}]}' "$5" > windows ;;
+  "block focus -s session:test "*|"window focus -s session:test "*) echo "$5" >> focused ;;
   *) exit 1 ;;
 esac
 "#,
@@ -60,8 +60,7 @@ esac
             .output()
             .unwrap()
     };
-    let blocks = root.join("blocks");
-    fs::write(&blocks, r#"{"blocks":[]}"#).unwrap();
+    fs::write(root.join("windows"), r#"{"windows":[]}"#).unwrap();
     let missing = show("pr-review");
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("pull request"));
@@ -74,22 +73,17 @@ esac
     }
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
     assert_eq!(saved["opened_tabs"], json!(["PR Review", "changes"]));
-    fs::write(
-        blocks,
-        r#"{"blocks":[{"block_id":"block:live","label":"changes"}]}"#,
-    )
-    .unwrap();
     assert!(show("diff").status.success());
-    let splits = fs::read_to_string(root.join("splits")).unwrap();
-    let lines: Vec<_> = splits.lines().collect();
+    let created = fs::read_to_string(root.join("created")).unwrap();
+    let lines: Vec<_> = created.lines().collect();
     assert_eq!(lines.len(), 2);
-    assert!(lines[0].contains("--split right --ratio 50"));
+    assert!(lines[0].contains("window new -s session:test PR Review --cwd"));
     assert!(lines[0].ends_with("-- nvim -c Atlas review 42"));
-    assert!(lines[1].contains("--split below --ratio 40"));
+    assert!(lines[1].contains("window new -s session:test changes --cwd"));
     assert!(lines[1].ends_with("-- lazygit --custom-config review.yml"));
     assert_eq!(
         fs::read_to_string(root.join("focused")).unwrap(),
-        "block:new\nblock:new\nblock:live\n"
+        "block:new\nblock:new\nwindow:live\n"
     );
     fs::remove_dir_all(root).unwrap();
 }

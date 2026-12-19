@@ -172,9 +172,8 @@ author uses, with `ctrl+f` as the prefix:
 Every action is also in Rex's command palette under "Thread:", so you can
 try one before you bind it.
 
-Two palette actions bring back panes in the focused thread without
-restarting the agent. If the pane is already open, the action focuses it.
-Use Rex’s zoom command when you want the pane to fill the tab.
+PR Review and Diff each open in their own tab in the focused thread.
+Run the action again to focus an open tab or restore a closed one.
 
 | Palette action | Action ID | Layout entry |
 | --- | --- | --- |
@@ -264,10 +263,9 @@ command = ["nvim", "-c", "Atlas review {pr}"]
 when = "pr"                       # unset: with the session
 
 [[defaults.tabs]]
-name = "changes"                  # a pane beside the agent, once files change
+name = "changes"                  # a tab for the diff, once files change
 command = ["lazygit"]
 when = "changed"
-split = "right"
 
 [home]
 dir = "~/notes"                   # unset: your home folder
@@ -316,12 +314,12 @@ In a `command`, `{base}` is the branch the thread started from, and
 committed yet. Of the thread's pull request, `{pr}` is the number,
 `{pr_repo}` is `owner/name`, and `{pr_url}` is the address.
 
-The `pr` and `changed` entries open as splits to the right of the agent
-by default. Set `split` and `ratio` to choose another side or size.
-An `always` entry without `split` opens in its own tab.
+The first `pr` and `changed` entries are the PR Review and Diff tabs.
+They open in separate tabs even if an older config specifies `split`.
+Other entries use `split` and `ratio` when set.
 
 Automatic opens happen once per session and leave focus where it is.
-A closed pane stays closed until you request it from the palette or
+A closed tab stays closed until you request it from the palette or
 reopen the thread. A routine’s run gets its tabs when it becomes yours.
 
 ### The usage panel
