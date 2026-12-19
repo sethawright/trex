@@ -149,6 +149,10 @@ pub fn open(url: &str) -> Result<()> {
     rex(&["open", url]).map(|_| ())
 }
 
+pub fn focus_block(session: &str, block: &str) -> Result<()> {
+    rex(&["block", "focus", "-s", session, block]).map(|_| ())
+}
+
 pub fn close_block(session_id: &str, block: &str) -> Result<()> {
     rex(&["block", "close", "-s", session_id, block]).map(|_| ())
 }

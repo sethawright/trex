@@ -172,6 +172,15 @@ author uses, with `ctrl+f` as the prefix:
 Every action is also in Rex's command palette under "Thread:", so you can
 try one before you bind it.
 
+Two palette actions bring back panes in the focused thread without
+restarting the agent. If the pane is already open, the action focuses it.
+Use Rex’s zoom command when you want the pane to fill the tab.
+
+| Palette action | Action ID | Layout entry |
+| --- | --- | --- |
+| Thread: PR Review | `trex_pr_review` | First `when = "pr"` entry. Looks up the branch’s PR if trex hasn’t seen it yet. |
+| Thread: Diff | `trex_diff` | First `when = "changed"` entry. Works even with a clean worktree. |
+
 ### Your own keys
 
 Leave `prefix` out and `setup` binds nothing. Bind the actions you want with
@@ -281,8 +290,8 @@ key_command = ["op", "read", "op://Private/Linear API key/credential"]
 
 ### A thread's layout
 
-A thread's session has one tab, the agent's. Each `[[defaults.tabs]]` entry
-adds one more, and `[[projects.NAME.tabs]]` does the same for one project. A
+A thread starts with the agent’s tab. Each `[[defaults.tabs]]` entry
+adds a tab or pane, and `[[projects.NAME.tabs]]` does the same for one project. A
 project's list replaces the default list whole.
 
 | Key | What it does |
@@ -307,9 +316,13 @@ In a `command`, `{base}` is the branch the thread started from, and
 committed yet. Of the thread's pull request, `{pr}` is the number,
 `{pr_repo}` is `owner/name`, and `{pr_url}` is the address.
 
-Each tab is opened once in a session and does not take the focus. When you
-close one, it stays closed until the thread is reopened. A routine's run
-gets its tabs when it becomes yours.
+The `pr` and `changed` entries open as splits to the right of the agent
+by default. Set `split` and `ratio` to choose another side or size.
+An `always` entry without `split` opens in its own tab.
+
+Automatic opens happen once per session and leave focus where it is.
+A closed pane stays closed until you request it from the palette or
+reopen the thread. A routine’s run gets its tabs when it becomes yours.
 
 ### The usage panel
 

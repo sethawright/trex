@@ -151,6 +151,14 @@ enum Cmd {
         #[arg(long, conflicts_with = "thread")]
         session: Option<String>,
     },
+    /// Focus or restore the thread's configured PR review or diff
+    Show {
+        #[arg(value_enum)]
+        view: layout::View,
+        /// Rex session of the thread
+        #[arg(long)]
+        session: String,
+    },
     /// Open a settled thread's session again and resume its agent
     Reopen {
         /// project/slug, or the slug [default: the thread of the current directory]
@@ -297,6 +305,7 @@ fn run(cli: Cli) -> Result<()> {
             Some(session) => settle(store::find_by_session(&session)?),
             None => settle(store::find(thread.as_deref())?),
         },
+        Cmd::Show { view, session } => layout::show(&session, view),
         Cmd::Reopen { thread } => reopen(thread.as_deref()),
         Cmd::Install => {
             install::install()?;

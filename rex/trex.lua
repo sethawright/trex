@@ -838,6 +838,20 @@ function T.setup(opts)
     end,
   }
   rex.action{
+    name = "trex_pr_review",
+    title = "Thread: PR Review",
+    run = function(ctx)
+      trex(ctx, hosts(ctx)[1], { "show", "pr-review", "--session", ctx.session_id }, 30)
+    end,
+  }
+  rex.action{
+    name = "trex_diff",
+    title = "Thread: Diff",
+    run = function(ctx)
+      trex(ctx, hosts(ctx)[1], { "show", "diff", "--session", ctx.session_id })
+    end,
+  }
+  rex.action{
     name = "trex_settle",
     title = "Thread: Settle",
     run = function(ctx)

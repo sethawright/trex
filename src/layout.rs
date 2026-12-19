@@ -1,11 +1,13 @@
 //! A thread's layout: the tabs and panes its session has besides the
 //! agent's, from `tabs` in the config.
 //!
-//! Each is opened once in the life of a session. One that you close stays
-//! closed until the thread is reopened.
+//! Automatic layout opens each entry once per session. An explicit
+//! request can bring it back after it was closed.
+
+use anyhow::{Context, Result};
 
 use crate::config::{Config, Tab, When};
-use crate::store::Thread;
+use crate::store::{self, Thread};
 use crate::{git, rex};
 
 /// Opens each tab of the thread's layout that is due and was not opened in
@@ -46,26 +48,7 @@ pub fn open(thread: &mut Thread) -> bool {
             continue;
         }
         let base = base.as_deref().unwrap_or("HEAD");
-        // A diff from here to the files is what a pull request would show,
-        // with what is not committed yet.
-        let fork = git::merge_base(&thread.workspace, base).unwrap_or_else(|| base.to_string());
-        let (number, url, repo) = match &thread.pr {
-            Some(pr) => (pr.number.to_string(), pr.url.clone(), pr.repo().unwrap_or_default().to_string()),
-            None => Default::default(),
-        };
-        let fill = |text: &String| {
-            text.replace("{merge_base}", &fork)
-                .replace("{base}", base)
-                .replace("{pr_repo}", &repo)
-                .replace("{pr_url}", &url)
-                .replace("{pr}", &number)
-        };
-        let command: Vec<String> = tab.command.iter().map(fill).collect();
-        let label = fill(&tab.name);
-        let made = match tab.split {
-            Some(side) => rex::split(&session, &agent, side.as_str(), &thread.workspace, &label, tab.ratio(), &command),
-            None => rex::new_window(&session, &label, &thread.workspace, &command),
-        };
+        let made = place(thread, tab, base, &session, &agent, false);
         match made {
             Ok(_) => {
                 thread.opened_tabs.push(tab.name.clone());
@@ -75,4 +58,76 @@ pub fn open(thread: &mut Thread) -> bool {
         }
     }
     opened
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum View {
+    PrReview,
+    Diff,
+}
+
+/// Show the layout entry even if its automatic trigger has already fired.
+pub fn show(session: &str, view: View) -> Result<()> {
+    let mut thread = store::find_by_session(session)?;
+    let config = Config::load()?;
+    let (when, trigger) = match view {
+        View::PrReview => (When::Pr, "pr"),
+        View::Diff => (When::Changed, "changed"),
+    };
+    let tab = config.tabs(&thread.project).iter().find(|tab| tab.when == when)
+        .with_context(|| format!("{} has no tab configured with when = {trigger:?}", thread.project))?;
+    // A PR may have been opened since the last sync. Look up only this
+    // branch without syncing or settling other threads.
+    if when == When::Pr && thread.pr.is_none() {
+        if let (Some(repo), Some(branch)) = (&thread.repo, &thread.branch) {
+            thread.pr = git::pull_request(repo, branch);
+        }
+        if thread.pr.is_none() {
+            anyhow::bail!("could not find a pull request for {}", thread.id());
+        }
+    }
+    let agent = thread.agent_block.as_deref().context("this thread has no agent pane")?;
+    let base = thread.repo.as_ref().map(|repo| config.base(&thread.project).unwrap_or_else(|| git::default_base(repo)));
+    place(&thread, tab, base.as_deref().unwrap_or("HEAD"), session, agent, true)?;
+    if !thread.opened_tabs.contains(&tab.name) {
+        // Re-read after the GitHub and Rex calls to preserve watcher updates.
+        let mut current = store::find_by_session(session)?;
+        if !current.opened_tabs.contains(&tab.name) {
+            current.opened_tabs.push(tab.name.clone());
+            store::save(&mut current)?;
+        }
+    }
+    Ok(())
+}
+
+fn place(thread: &Thread, tab: &Tab, base: &str, session: &str, agent: &str, focus: bool) -> Result<()> {
+    // A diff from here to the files is what a pull request would show,
+    // with what is not committed yet.
+    let fork = git::merge_base(&thread.workspace, base).unwrap_or_else(|| base.to_string());
+    let (number, url, repo) = match &thread.pr {
+        Some(pr) => (pr.number.to_string(), pr.url.clone(), pr.repo().unwrap_or_default().to_string()),
+        None => Default::default(),
+    };
+    let fill = |text: &String| {
+        text.replace("{merge_base}", &fork)
+            .replace("{base}", base)
+            .replace("{pr_repo}", &repo)
+            .replace("{pr_url}", &url)
+            .replace("{pr}", &number)
+    };
+    let command: Vec<String> = tab.command.iter().map(fill).collect();
+    let label = fill(&tab.name);
+    if focus {
+        if let Some((block, _)) = rex::blocks(session)?.into_iter().find(|(_, name)| name == &label) {
+            return rex::focus_block(session, &block);
+        }
+    }
+    let block = match tab.side() {
+        Some(side) => rex::split(session, agent, side.as_str(), &thread.workspace, &label, tab.ratio(), &command),
+        None => rex::new_window(session, &label, &thread.workspace, &command),
+    }?;
+    if focus {
+        rex::focus_block(session, &block)?;
+    }
+    Ok(())
 }
