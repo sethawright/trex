@@ -103,7 +103,7 @@ pub struct Thread {
     pub prompt: Option<String>,
     pub state: State,
     pub origin: Origin,
-    /// The live Rex session. None while the thread is settled.
+    /// The live Rex session. None when detached or settled.
     pub rex_session: Option<String>,
     /// The terminal in that session that runs the agent. Only its status
     /// drives the thread's state.

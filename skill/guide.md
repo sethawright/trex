@@ -97,7 +97,7 @@ trex tui usage               # how full the plan limits of Claude and Codex are
 - `trex settle` with no name settles the thread of the current directory.
   If you run inside that thread, it closes your own session and ends you.
   Do it last, and only when the user asks.
-- A session that is closed in Rex settles its thread: the watcher does it.
+- Closing a session in Rex leaves the thread at `attn`. Use `trex reopen` to resume it.
 - `trex delete` works on settled threads. It refuses when work would be
   lost: changed files, or commits that are on no remote and no other
   branch. Do not pass `--force` unless the user says to lose that work.

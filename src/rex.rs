@@ -51,6 +51,29 @@ pub fn program_status(session_id: &str, block_id: &str) -> Result<Value> {
     serde_json::from_str(&out).context("program_status did not print JSON")
 }
 
+/// Absence of program status alone is not evidence of an exited agent.
+/// Rex can restore a terminal as a login shell with the same block ID.
+pub fn agent_missing(session: &str, block: &str) -> Result<bool> {
+    if !blocks(session)?.iter().any(|(id, _)| id == block) {
+        return Ok(true);
+    }
+    let status = program_status(session, block)?;
+    if status["records"].as_array().is_some_and(|records| !records.is_empty()) {
+        return Ok(false);
+    }
+    let out = rex(&["block", "call", "-s", session, "-b", block, "process"])?;
+    let process: Value = serde_json::from_str(&out).context("process did not print JSON")?;
+    Ok(bare_shell(&process))
+}
+
+fn bare_shell(process: &Value) -> bool {
+    let shell = |name: &str| matches!(name.trim_start_matches('-'), "sh" | "zsh" | "bash" | "fish" | "nu" | "tcsh" | "ksh");
+    process["foreground"]["name"].as_str().is_some_and(shell)
+        && process["ancestors"].as_array().is_some_and(|parents| {
+            parents.iter().all(|p| p["name"] == "login")
+        })
+}
+
 pub fn session_exists(session_id: &str) -> Result<bool> {
     Ok(session_labels()?.contains_key(session_id))
 }
@@ -130,11 +153,11 @@ pub fn new_window(session_id: &str, label: &str, cwd: &Path, command: &[String])
 pub fn blocks(session_id: &str) -> Result<Vec<(String, String)>> {
     let out = rex(&["block", "ls", "-s", session_id, "--json"])?;
     let reply: Value = serde_json::from_str(&out).context("rex block ls did not print JSON")?;
-    let blocks = reply.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
-    Ok(blocks
-        .iter()
-        .filter_map(|b| Some((b.get("block_id")?.as_str()?.to_string(), b.get("label").and_then(Value::as_str).unwrap_or("").to_string())))
-        .collect())
+    let blocks = reply.get("blocks").and_then(Value::as_array).context("rex block ls printed no blocks array")?;
+    blocks.iter().map(|b| {
+        let id = b["block_id"].as_str().context("rex block ls omitted a block ID")?;
+        Ok((id.to_string(), b["label"].as_str().unwrap_or("").to_string()))
+    }).collect()
 }
 
 /// The labels of the other machines this one knows, as `rex hosts` has them.

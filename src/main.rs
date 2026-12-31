@@ -159,7 +159,7 @@ enum Cmd {
         #[arg(long)]
         session: String,
     },
-    /// Open a settled thread's session again and resume its agent
+    /// Open a thread and resume its agent if needed
     Reopen {
         /// project/slug, or the slug [default: the thread of the current directory]
         thread: Option<String>,
@@ -828,6 +828,10 @@ fn create(
 /// Opens the thread's Rex session, with the agent in its first tab and the
 /// tabs of its layout after it.
 fn open_session(thread: &mut Thread) -> Result<()> {
+    start_agent(thread, None)
+}
+
+fn start_agent(thread: &mut Thread, existing: Option<&str>) -> Result<()> {
     let trex = std::env::current_exe().context("cannot find the trex program")?;
     let trex = trex.to_str().context("the trex path is not UTF-8")?.to_string();
     let command = [trex, "agent".to_string(), thread.id()];
@@ -843,20 +847,29 @@ fn open_session(thread: &mut Thread) -> Result<()> {
         None => title,
     };
     let tab = tab.as_str();
-    let session = rex::new_session(&thread.id(), tab, &thread.workspace, &command)?;
-    thread.rex_session = Some(session.session_id);
-    thread.agent_block = Some(session.block_id);
+    if let Some(session) = existing {
+        // A restored session can contain other work. Leave its panes alone.
+        let block = rex::new_window(session, tab, &thread.workspace, &command)?;
+        thread.agent_block = Some(block);
+    } else {
+        let session = rex::new_session(&thread.id(), tab, &thread.workspace, &command)?;
+        thread.rex_session = Some(session.session_id);
+        thread.agent_block = Some(session.block_id);
+        thread.opened_tabs.clear();
+    }
     thread.agent_status = None;
     // Before the save: the watcher does not know the session until then,
     // so it does not open the same tabs.
-    thread.opened_tabs.clear();
     layout::open(thread);
-    store::save(thread)
+    store::save(thread)?;
+    if let (Some(session), Some(block)) = (existing, &thread.agent_block) {
+        rex::focus_block(session, block)?;
+    }
+    Ok(())
 }
 
 /// Closes the thread's session, to start its agent again in a new one. The
-/// thread lets go of the session first: the watcher settles a thread whose
-/// session closes, and this close is not the end of the thread.
+/// thread lets go of it first so the watcher ignores the close event.
 fn close_session(thread: &mut Thread, session: &str) -> Result<()> {
     thread.rex_session = None;
     thread.agent_block = None;
@@ -1297,16 +1310,20 @@ fn clean(name: Option<&str>, force: bool, dry_run: bool) -> Result<()> {
 
 fn reopen(name: Option<&str>) -> Result<()> {
     let mut thread = store::find(name)?;
-    if live_session(&thread)?.is_some() {
-        print_opened(&thread);
-        return Ok(());
+    let existing = live_session(&thread)?.map(str::to_owned);
+    if let (Some(session), Some(block)) = (&existing, &thread.agent_block) {
+        if !rex::agent_missing(session, block)? {
+            print_opened(&thread);
+            return Ok(());
+        }
     }
     if !thread.workspace.is_dir() {
         bail!("the workspace {} is gone", thread.workspace.display());
     }
     // A resumed agent waits for your next message.
     thread.state = State::Attn;
-    open_session(&mut thread)?;
+    thread.unattended = false;
+    start_agent(&mut thread, existing.as_deref())?;
     print_opened(&thread);
     Ok(())
 }

@@ -62,8 +62,8 @@ fn catch_up() -> Result<()> {
             }
         }
     }
-    for mut thread in store::all()? {
-        let (Some(session), Some(block)) = (thread.rex_session.clone(), thread.agent_block.clone()) else {
+    for thread in store::all()? {
+        let Some(session) = thread.rex_session.clone() else {
             continue;
         };
         if thread.state == State::Settled {
@@ -73,12 +73,14 @@ fn catch_up() -> Result<()> {
         // Rex gave and that lacks the session says so: when Rex does not
         // answer, the thread keeps its state.
         if matches!(rex::session_exists(&session), Ok(false)) {
-            crate::settle(thread)?;
+            detach(thread)?;
             continue;
         }
-        let Ok(reply) = rex::program_status(&session, &block) else {
+        let Some(block) = thread.agent_block.as_deref() else { continue };
+        let Ok(reply) = rex::program_status(&session, block) else {
             continue;
         };
+        let Some(mut thread) = current_attachment(&thread)? else { continue };
         let root = reply
             .get("records")
             .and_then(Value::as_array)
@@ -91,6 +93,32 @@ fn catch_up() -> Result<()> {
         }
     }
     Ok(())
+}
+
+// Rex calls can take long enough for the user to reopen or settle the
+// thread. Never apply an old session's result to a different attachment.
+fn current_attachment(previous: &Thread) -> Result<Option<Thread>> {
+    Ok(store::all()?.into_iter().find(|t| {
+        t.project == previous.project && t.slug == previous.slug
+            && t.state != State::Settled
+            && t.rex_session == previous.rex_session
+            && t.agent_block == previous.agent_block
+    }))
+}
+
+fn detach(previous: Thread) -> Result<()> {
+    let Some(mut thread) = current_attachment(&previous)? else { return Ok(()) };
+    mark_detached(&mut thread);
+    store::save(&mut thread)
+}
+
+fn mark_detached(thread: &mut Thread) {
+    thread.state = State::Attn;
+    thread.unattended = false;
+    thread.rex_session = None;
+    thread.agent_block = None;
+    thread.agent_status = None;
+    thread.opened_tabs.clear();
 }
 
 fn record_id(record: &Value) -> &str {
@@ -134,23 +162,20 @@ fn handle(event: &Value) -> Result<()> {
         let session = event["payload"]["session"]["session_id"].as_str().unwrap_or("");
         return crate::home::open_quick(session);
     }
-    // You closed a thread's session in Rex, so nothing waits for you there:
-    // the thread is settled. A session that trex closes is no longer the
-    // thread's by now.
     if event["type"] == "session_destroyed" {
         let session = event["payload"]["session_id"].as_str().unwrap_or("");
         let thread = store::all()?
             .into_iter()
             .find(|t| t.state != State::Settled && t.rex_session.as_deref() == Some(session));
-        let settled = match thread {
-            Some(thread) => crate::settle(thread),
+        let detached = match thread {
+            Some(thread) => detach(thread),
             None => Ok(()),
         };
         // The last session closed: Rex is never left with none.
         if let Err(err) = crate::home::ensure_if_none() {
             eprintln!("trex watch: the home session was not made: {err:#}");
         }
-        return settled;
+        return detached;
     }
     if event["type"] != "session_event" || event["payload"]["event"]["type"] != "block_event" {
         return Ok(());
@@ -262,6 +287,26 @@ fn state_for(reported: Option<&str>) -> State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn losing_a_session_keeps_the_conversation_at_attn() {
+        for state in ["attn", "working"] {
+            let mut thread: Thread = serde_json::from_value(serde_json::json!({
+                "project":"scratch", "slug":"task", "title":"Task", "workspace":"/task",
+                "agent":"claude", "agent_session":"conversation", "state":state,
+                "origin":"manual", "created_at":"", "updated_at":"", "unattended":true,
+                "rex_session":"session:old", "agent_block":"block:old", "opened_tabs":["diff"],
+                "agent_status":{"state":"working"}, "last_message":"progress"
+            })).unwrap();
+            mark_detached(&mut thread);
+            assert_eq!(thread.state, State::Attn);
+            assert_eq!(thread.agent_session, "conversation");
+            assert_eq!(thread.last_message.as_deref(), Some("progress"));
+            assert!(thread.rex_session.is_none() && thread.agent_block.is_none());
+            assert!(thread.agent_status.is_none() && thread.opened_tabs.is_empty());
+            assert!(!thread.unattended);
+        }
+    }
 
     #[test]
     fn only_working_is_working() {

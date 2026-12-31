@@ -974,12 +974,7 @@ fn select(session: &str) -> Result<()> {
 fn work(job: &Job) -> Result<String> {
     match job {
         Job::Open(id) => {
-            let thread = store::find(Some(id))?;
-            let live = thread.rex_session.clone().filter(|s| thread.state != State::Settled && rex::session_exists(s).unwrap_or(false));
-            match live {
-                Some(session) => select(&session)?,
-                None => show(&trex(&["reopen", id])?, id)?,
-            }
+            show(&trex(&["reopen", id])?, id)?;
             Ok(format!("opened {id}"))
         }
         Job::Toggle(id) => {
