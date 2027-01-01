@@ -11,6 +11,7 @@
 //! host = "studio"                 # left out: every machine with this file
 //! continue = true                 # left out: each run is a new thread
 //! fresh = true                    # with continue: a new conversation each run
+//! always_settle = true            # left out: a run that needs you stays open
 //! ```
 //!
 //! `routine_dirs` in the config file names more folders of such files, such
@@ -21,7 +22,8 @@
 //! in your editor. Each routine that runs on the machine has a launchd
 //! job, which runs `trex routine run NAME --scheduled` when it is due. A
 //! run is a normal thread with an interactive agent. It settles itself when
-//! the agent finishes with no question asked.
+//! the agent finishes with no question asked, or, with `always_settle`,
+//! when the agent stops for any reason.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -51,6 +53,10 @@ pub struct Routine {
     /// thread, so the agent begins with the prompt alone.
     #[serde(default)]
     pub fresh: bool,
+    /// Each run settles when its agent stops, for any reason: also when it
+    /// asked for you, stopped in an error, or you wrote to it.
+    #[serde(default)]
+    pub always_settle: bool,
     #[serde(flatten)]
     pub settings: Settings,
 }
@@ -288,6 +294,10 @@ prompt = """
 # With continue: each run starts a new conversation in that one thread, so
 # the agent remembers nothing of the runs before. Left out: one conversation.
 # fresh = true
+
+# true: a run settles when its agent stops, also with a question or an error.
+# Left out: such a run stays open for you.
+# always_settle = true
 
 # Left out: your defaults.
 # model = "claude/claude-opus-5-5"

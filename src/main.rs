@@ -550,17 +550,17 @@ fn routine_run(name: &str, scheduled: bool) -> Result<()> {
     // new one named after it.
     let earlier = store::all()?.into_iter().filter(|t| t.routine.as_deref() == Some(name)).max_by(|a, b| a.created_at.cmp(&b.created_at));
     let thread = match (routine.continues, earlier) {
-        (true, Some(thread)) => match continue_run(thread, &routine.prompt, routine.fresh)? {
+        (true, Some(thread)) => match continue_run(thread, &routine.prompt, routine.fresh, routine.always_settle)? {
             Some(thread) => thread,
             None => {
                 println!("{}\t{name}\tskipped: the agent is busy or waits for you", store::now());
                 return Ok(());
             }
         },
-        (true, None) => create(Some(routine.prompt), Some(name.to_string()), project, routine.settings, None, Some(name))?,
+        (true, None) => create(Some(routine.prompt), Some(name.to_string()), project, routine.settings, None, Some((name, routine.always_settle)))?,
         (false, _) => {
             let slug = format!("{name}-{}", chrono::Local::now().format("%m%d"));
-            create(Some(routine.prompt), Some(slug), project, routine.settings, None, Some(name))?
+            create(Some(routine.prompt), Some(slug), project, routine.settings, None, Some((name, routine.always_settle)))?
         }
     };
     if scheduled {
@@ -575,7 +575,7 @@ fn routine_run(name: &str, scheduled: bool) -> Result<()> {
 /// when the agent is at work or waits for an answer: the prompt would land
 /// in the middle of that. `fresh` starts a new conversation for the run: the
 /// thread stays, and the agent knows nothing of the runs before.
-fn continue_run(mut thread: Thread, prompt: &str, fresh: bool) -> Result<Option<Thread>> {
+fn continue_run(mut thread: Thread, prompt: &str, fresh: bool, always_settle: bool) -> Result<Option<Thread>> {
     let live = match (live_session(&thread)?, &thread.agent_block) {
         (Some(session), Some(block)) => Some((session.to_string(), block.clone())),
         _ => None,
@@ -591,6 +591,7 @@ fn continue_run(mut thread: Thread, prompt: &str, fresh: bool) -> Result<Option<
         return Ok(None);
     }
     thread.unattended = true;
+    thread.always_settle = always_settle;
     thread.state = State::Working;
     if fresh {
         if let Some((session, _)) = live {
@@ -634,14 +635,14 @@ fn routine_pause(name: &str, paused: bool) -> Result<()> {
 }
 
 /// Makes a thread and opens its session. `routine` names the
-/// routine that a run belongs to.
+/// routine that a run belongs to, with its `always_settle`.
 fn create(
     prompt: Option<String>,
     name: Option<String>,
     project: Project,
     flags: Settings,
     issue: Option<String>,
-    routine: Option<&str>,
+    routine: Option<(&str, bool)>,
 ) -> Result<Thread> {
     let config = Config::load()?;
     // Asked for by ID: the thread is named after the issue and starts on it.
@@ -699,7 +700,7 @@ fn create(
     let (slug, title) = match (&name, &issue, &prompt) {
         (Some(name), Some(issue), _) => (name::slugify(name), issue.title.clone()),
         (Some(name), None, _) => match routine {
-            Some(routine) => (name::slugify(name), format!("{routine}, {}", chrono::Local::now().format("%b %-d"))),
+            Some((routine, _)) => (name::slugify(name), format!("{routine}, {}", chrono::Local::now().format("%b %-d"))),
             None => (name::slugify(name), name.clone()),
         },
         (None, Some(issue), _) => {
@@ -797,8 +798,9 @@ fn create(
         state: if prompt.is_some() { State::Working } else { State::Attn },
         prompt,
         origin: if routine.is_some() { Origin::Routine } else { Origin::Manual },
-        routine: routine.map(str::to_string),
+        routine: routine.map(|(name, _)| name.to_string()),
         unattended: routine.is_some(),
+        always_settle: routine.is_some_and(|(_, always)| always),
         prompts_before: 0,
         next_prompt: None,
         last_message: None,

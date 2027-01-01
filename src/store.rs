@@ -124,6 +124,10 @@ pub struct Thread {
     /// in an error. While true, the run settles when the agent finishes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unattended: bool,
+    /// From the routine's `always_settle`: nothing but opening the thread
+    /// again ends `unattended`, so the run settles however it stops.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_settle: bool,
     /// How many prompts the conversation had before this run's own. More
     /// than one above it means that you wrote to the agent.
     #[serde(default, skip_serializing_if = "is_zero")]

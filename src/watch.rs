@@ -249,21 +249,18 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
             thread.last_message = Some(message.chars().take(600).collect());
         }
         // You wrote to the agent during the run, so the thread is yours.
-        if said.prompts > thread.prompts_before + 1 {
+        if said.prompts > thread.prompts_before + 1 && !thread.always_settle {
             thread.unattended = false;
         }
     }
     if thread.unattended {
-        match reported.as_deref() {
-            // It finished and asked nothing: the run is over.
-            Some("done") => {
+        match run_end(reported.as_deref(), had_reported, thread.always_settle) {
+            RunEnd::Settle => {
                 store::save(thread)?;
                 return crate::settle(thread.clone());
             }
-            // It needs you, so the thread is yours now, and stays open.
-            Some("blocked") | Some("error") => thread.unattended = false,
-            None if had_reported => thread.unattended = false,
-            _ => {}
+            RunEnd::Yours => thread.unattended = false,
+            RunEnd::NotYet => {}
         }
     }
     // The agent stopped: what it changed may be due a tab.
@@ -274,6 +271,30 @@ fn apply(thread: &mut Thread, record: Option<&Value>) -> Result<()> {
     let detail = thread.agent_status.as_ref().map(|s| s.state.as_str()).unwrap_or("no status");
     println!("{}\t{}\t{}", thread.id(), thread.state.as_str(), detail);
     Ok(())
+}
+
+/// What an agent's report means for an unattended run.
+#[derive(Debug, PartialEq)]
+enum RunEnd {
+    /// The run is over.
+    Settle,
+    /// It needs you, so the thread is yours now, and stays open.
+    Yours,
+    /// The agent is at work, or has not started.
+    NotYet,
+}
+
+/// `had_reported` tells an agent that exited from one that has not started.
+fn run_end(reported: Option<&str>, had_reported: bool, always_settle: bool) -> RunEnd {
+    match reported {
+        // It finished and asked nothing.
+        Some("done") => RunEnd::Settle,
+        Some("blocked") | Some("error") if always_settle => RunEnd::Settle,
+        Some("blocked") | Some("error") => RunEnd::Yours,
+        None if had_reported && always_settle => RunEnd::Settle,
+        None if had_reported => RunEnd::Yours,
+        _ => RunEnd::NotYet,
+    }
 }
 
 /// Working while the agent works. Anything else is the user's move.
@@ -305,6 +326,21 @@ mod tests {
             assert!(thread.rex_session.is_none() && thread.agent_block.is_none());
             assert!(thread.agent_status.is_none() && thread.opened_tabs.is_empty());
             assert!(!thread.unattended);
+        }
+    }
+
+    #[test]
+    fn a_run_that_needs_you_stays_open_unless_it_always_settles() {
+        for always in [false, true] {
+            let stopped = if always { RunEnd::Settle } else { RunEnd::Yours };
+            assert_eq!(run_end(Some("done"), true, always), RunEnd::Settle);
+            assert_eq!(run_end(Some("blocked"), true, always), stopped);
+            assert_eq!(run_end(Some("error"), true, always), stopped);
+            assert_eq!(run_end(None, true, always), stopped);
+            // Not started yet, or at work: never the end of the run.
+            assert_eq!(run_end(None, false, always), RunEnd::NotYet);
+            assert_eq!(run_end(Some("idle"), true, always), RunEnd::NotYet);
+            assert_eq!(run_end(Some("working"), true, always), RunEnd::NotYet);
         }
     }
 
