@@ -519,6 +519,7 @@ Look over the open pull requests and say what needs me.
 project = "api"        # left out: no project, and a scratch folder
 continue = true        # left out: a new thread each run
 fresh = true           # with continue: a new conversation each run
+always_settle = true   # left out: a run that needs you stays open
 model = "claude/claude-opus-5-5"   # model, workspace, and base: left out,
                                    # each comes from your defaults
 host = "studio"        # left out: every machine with this file runs it
@@ -567,6 +568,12 @@ settled list shows what the agent said last, and opening the thread shows
 the rest. When the agent asks a question or stops in an error, or you write
 to it during the run, the thread goes to Attn and stays open, and it is
 yours from then on.
+
+With `always_settle = true`, a run settles however its agent stops: also
+with a question or an error, and after you wrote to it. Use it for a routine
+that only starts other threads, so that an expired login does not hold up
+the next run. Threads that the run started are not affected. A settled run
+that you open again stays open.
 
 #### Routines that a team shares
 

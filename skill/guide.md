@@ -121,6 +121,7 @@ What the agent is told at each run.
 project = "api"     # left out: no project
 continue = true     # left out: a new thread each run
 fresh = true        # with continue: a new conversation each run
+always_settle = true  # left out: a run that needs the user stays open
 host = "MACHINE"    # the machine that runs it, as `trex status` prints
 ```
 
@@ -142,7 +143,8 @@ trex routine delete NAME     # remove the file; its threads stay
 
 A run settles itself when the agent finishes and asked nothing. If the
 agent asks a question or stops in an error, the thread stays open at
-`attn`.
+`attn`. With `always_settle = true` it settles then too. Threads that the
+run started keep their own state.
 
 ### Make a routine
 
